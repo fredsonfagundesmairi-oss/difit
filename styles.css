@@ -390,3 +390,92 @@ html[data-theme=light] .chatbox,html[data-theme=light] .start-bar,
 html[data-theme=light] .mini-player{background:rgba(255,255,255,.62);
 border-color:rgba(255,255,255,.92);
 box-shadow:inset 0 1px 0 #fff,inset 0 -1px 0 rgba(24,60,92,.07),0 18px 44px rgba(38,74,110,.16)}
+
+/* leitura automática do comprovante */
+.spinner{width:46px;height:46px;margin:8px auto 4px;border-radius:50%;
+border:4px solid var(--card2);border-top-color:var(--accent);
+animation:difit-spin .8s linear infinite}
+@keyframes difit-spin{to{transform:rotate(360deg)}}
+.pay-card small{display:block;margin-top:3px;line-height:1.45}
+
+/* ===== liquid glass mais transparente (como no Caminhada Bíblica) =====
+   Vidro quase transparente: fundo bem leve, pouco desfoque para o
+   conteúdo atrás continuar nítido, saturação alta e brilho forte
+   nas bordas (especular em cima e nas laterais). Não é esfumaçado. */
+.nav,.mini-player,.chatbox,.start-bar{
+background:linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,.05) 45%,rgba(255,255,255,.02));
+border:1px solid rgba(255,255,255,.38);
+box-shadow:inset 0 1px 0 rgba(255,255,255,.75),inset 0 -1px 0 rgba(255,255,255,.18),
+inset 1px 0 0 rgba(255,255,255,.35),inset -1px 0 0 rgba(255,255,255,.35),
+0 18px 44px rgba(0,0,0,.42);
+backdrop-filter:blur(10px) saturate(200%);-webkit-backdrop-filter:blur(10px) saturate(200%)}
+.nav button.on{background:linear-gradient(180deg,rgba(255,255,255,.34),rgba(255,255,255,.16));
+box-shadow:inset 0 1px 0 rgba(255,255,255,.85),inset 0 -1px 0 rgba(255,255,255,.25),0 6px 16px rgba(0,0,0,.25)}
+/* cartões de destaque em vidro */
+.hero{background:linear-gradient(160deg,rgba(255,255,255,.10),rgba(255,255,255,.03) 55%,rgba(255,106,0,.07));
+border-color:rgba(255,255,255,.20);
+box-shadow:inset 0 1px 0 rgba(255,255,255,.35),inset 1px 0 0 rgba(255,255,255,.14),
+inset -1px 0 0 rgba(255,255,255,.14),0 14px 36px rgba(0,0,0,.40);
+backdrop-filter:blur(10px) saturate(180%);-webkit-backdrop-filter:blur(10px) saturate(180%)}
+/* botões flutuantes e redondos em vidro */
+.theme-btn,.share-btn{display:grid;place-items:center;
+background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,.05));
+border:1px solid rgba(255,255,255,.34);
+box-shadow:inset 0 1px 0 rgba(255,255,255,.70),0 8px 20px rgba(0,0,0,.30);
+backdrop-filter:blur(10px) saturate(200%);-webkit-backdrop-filter:blur(10px) saturate(200%)}
+.fab{background:linear-gradient(180deg,rgba(255,140,40,.62),rgba(255,106,0,.48));
+border:1px solid rgba(255,255,255,.45);
+box-shadow:inset 0 1px 0 rgba(255,255,255,.75),inset 0 -1px 0 rgba(255,255,255,.20),
+0 14px 34px rgba(255,106,0,.38);
+backdrop-filter:blur(10px) saturate(200%);-webkit-backdrop-filter:blur(10px) saturate(200%)}
+#toast{background:linear-gradient(180deg,rgba(255,140,40,.72),rgba(255,106,0,.58));
+border:1px solid rgba(255,255,255,.45);
+box-shadow:inset 0 1px 0 rgba(255,255,255,.75),0 16px 40px rgba(255,106,0,.36);
+backdrop-filter:blur(10px) saturate(200%);-webkit-backdrop-filter:blur(10px) saturate(200%)}
+.gif-modal{background:rgba(0,0,0,.32);
+backdrop-filter:blur(8px) saturate(180%);-webkit-backdrop-filter:blur(8px) saturate(180%)}
+.gif-card{background:linear-gradient(165deg,rgba(44,44,46,.72),rgba(28,28,30,.62));
+border-color:rgba(255,255,255,.30);
+box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 20px 50px rgba(0,0,0,.5);
+backdrop-filter:blur(14px) saturate(190%);-webkit-backdrop-filter:blur(14px) saturate(190%)}
+.hero-top{gap:8px}
+.radio-group{margin-top:20px}
+/* folha de compartilhar (quando não há compartilhamento nativo) */
+.share-sheet{position:fixed;inset:0;z-index:80;display:grid;place-items:end center;
+padding:16px;background:rgba(0,0,0,.32);
+backdrop-filter:blur(8px) saturate(180%);-webkit-backdrop-filter:blur(8px) saturate(180%)}
+.share-card{position:relative;width:min(460px,100%);padding:22px;border-radius:26px;color:var(--ink);
+background:linear-gradient(165deg,rgba(52,52,54,.78),rgba(28,28,30,.68));
+border:1px solid rgba(255,255,255,.34);
+box-shadow:inset 0 1px 0 rgba(255,255,255,.60),0 22px 54px rgba(0,0,0,.52);
+backdrop-filter:blur(16px) saturate(200%);-webkit-backdrop-filter:blur(16px) saturate(200%);
+animation:rise .3s ease}
+.share-card h3{margin:2px 34px 6px 0;font-size:19px}
+.share-card .sub{margin-bottom:14px}
+/* claro branco gelo: mesmo vidro, bem transparente */
+html[data-theme=light] .nav,html[data-theme=light] .mini-player,
+html[data-theme=light] .chatbox,html[data-theme=light] .start-bar{
+background:linear-gradient(180deg,rgba(255,255,255,.38),rgba(255,255,255,.16) 50%,rgba(255,255,255,.08));
+border-color:rgba(255,255,255,.85);
+box-shadow:inset 0 1px 0 rgba(255,255,255,.98),inset 0 -1px 0 rgba(24,60,92,.10),
+inset 1px 0 0 rgba(255,255,255,.80),inset -1px 0 0 rgba(255,255,255,.80),
+0 18px 44px rgba(38,74,110,.18);
+backdrop-filter:blur(10px) saturate(200%);-webkit-backdrop-filter:blur(10px) saturate(200%)}
+html[data-theme=light] .hero{
+background:linear-gradient(160deg,rgba(255,255,255,.55),rgba(255,255,255,.22) 55%,rgba(255,145,60,.14));
+border-color:rgba(255,255,255,.85);
+box-shadow:inset 0 1px 0 #fff,inset 1px 0 0 rgba(255,255,255,.75),
+inset -1px 0 0 rgba(255,255,255,.75),0 14px 36px rgba(38,74,110,.13);
+backdrop-filter:blur(10px) saturate(190%);-webkit-backdrop-filter:blur(10px) saturate(190%)}
+html[data-theme=light] .theme-btn,html[data-theme=light] .share-btn{color:var(--accent-deep);
+background:linear-gradient(180deg,rgba(255,255,255,.55),rgba(255,255,255,.22));
+border-color:rgba(255,255,255,.90);
+box-shadow:inset 0 1px 0 #fff,0 8px 20px rgba(38,74,110,.14);
+backdrop-filter:blur(10px) saturate(200%);-webkit-backdrop-filter:blur(10px) saturate(200%)}
+html[data-theme=light] .gif-modal{background:rgba(24,48,72,.24)}
+html[data-theme=light] .gif-card,html[data-theme=light] .share-card{
+background:linear-gradient(165deg,rgba(255,255,255,.80),rgba(248,251,253,.68));
+border-color:rgba(255,255,255,.92);
+box-shadow:inset 0 1px 0 #fff,0 20px 50px rgba(38,74,110,.22);
+backdrop-filter:blur(16px) saturate(200%);-webkit-backdrop-filter:blur(16px) saturate(200%)}
+html[data-theme=light] .share-sheet{background:rgba(24,48,72,.24)}

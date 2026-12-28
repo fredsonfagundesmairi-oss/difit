@@ -22,7 +22,7 @@ const EXERCISES=[
 ].map((e,i)=>({id:'ex'+i,name:e[0],group:e[1],equip:e[2],gif:e[3],poses:e[4]}));
 
 function seed(){
-  const personal={id:'u-personal',name:'Diana Rios',email:'personal@difit.app',pass:'difit123',role:'personal',whats:'',pixKey:'',pixName:'Diana Rios',pixCity:'Várzea do Poço'};
+  const personal={id:'u-personal',name:'Diana Rios',email:'personal@difit.app',pass:'difit123',role:'personal',whats:'',pixKey:'',pixName:'Diana Rios',pixCity:'Várzea do Poço',autoApprove:true};
   const aluno={id:'u-aluno',name:'Fredson Fagundes',email:'aluno@difit.app',pass:'difit123',role:'aluno',personalId:personal.id,goal:'Perder peso e ganhar força',whats:'',blocked:false,monthlyValue:150,dueDay:10};
   const aluno2={id:'u-aluno2',name:'Maria Clara',email:'maria@difit.app',pass:'difit123',role:'aluno',personalId:personal.id,goal:'Hipertrofia',whats:'',blocked:false,monthlyValue:180,dueDay:5};
   const w1={id:'w1',name:'Treino A · Peito e tríceps',alunoId:aluno.id,personalId:personal.id,items:[
@@ -53,8 +53,9 @@ function normalizeDB(){
   DB.measures=DB.measures||[];DB.messages=DB.messages||[];DB.charges=DB.charges||[];
   DB.customExercises=DB.customExercises||[];
   DB.users.forEach(u=>{
-    if(u.role==='personal'){u.pixKey=u.pixKey||'';u.pixName=u.pixName||u.name;u.pixCity=u.pixCity||''}
-    else{u.blocked=!!u.blocked;u.monthlyValue=+u.monthlyValue||0;u.dueDay=+u.dueDay||10}
+    if(u.role==='personal'){u.pixKey=u.pixKey||'';u.pixName=u.pixName||u.name;u.pixCity=u.pixCity||'';
+      if(u.autoApprove===undefined)u.autoApprove=true}
+    else{u.blocked=!!u.blocked;u.monthlyValue=+u.monthlyValue||0;u.dueDay=+u.dueDay||10;u.accessUntil=u.accessUntil||''}
   });
   DB.charges.forEach(c=>{c.status=c.status||(c.paid?'pago':'pendente');c.paid=c.status==='pago'});
 }
@@ -63,7 +64,7 @@ let session=localStorage.getItem('difit-session')||'';
 let view='inicio', authMode='login', authRole='personal';
 let libFilter='Todos', libSearch='', builder={id:null,name:'',alunoId:'',items:[]};
 let selectedAlunoId='', chatWith='', payChargeId='', editingChargeId='', chargeAlunoId='', finFilter='todas', alunoFormOpen=false;
-let exec=null, timerInt=null, timerLeft=0, elapsedInt=null;
+let exec=null, timerInt=null, timerLeft=0, elapsedInt=null, receiptReading=false;
 let theme=localStorage.getItem('difit-theme')||'dark';document.documentElement.dataset.theme=theme;
 window.toggleTheme=()=>{theme=theme==='dark'?'light':'dark';localStorage.setItem('difit-theme',theme);document.documentElement.dataset.theme=theme;render()};
 
@@ -157,20 +158,239 @@ function pixPayload(personal,charge){
   return p+crc.toString(16).toUpperCase().padStart(4,'0');
 }
 
+/* ---------- Leitura automática do comprovante Pix ----------
+   Ao enviar o comprovante, o app lê o texto no próprio aparelho
+   (OCR para imagem, extração de texto para PDF) e reconhece valor,
+   destinatário, data e ID da transação (E2E). Se valor, destino e
+   data conferirem com a cobrança e o comprovante não tiver sido
+   usado antes, a cobrança é baixada e o acesso liberado pelo
+   período correspondente. Se algo divergir, cai para aprovação
+   manual do personal. NÃO é confirmação bancária: é leitura do
+   comprovante, sem consulta ao banco. */
+const normTxt=t=>String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
+const pad2=n=>String(n).padStart(2,'0');
+function moneyBR(s){
+  const v=parseFloat(String(s).replace(/\./g,'').replace(',','.'));
+  return isNaN(v)?null:Math.round(v*100)/100;
+}
+function parseReceiptText(raw){
+  const lines=String(raw||'').split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
+  const text=lines.join('\n');
+  /* Valor: prefere o rotulado ("Valor pago: R$ 150,00"); senão o 1º R$. */
+  const values=[];
+  for(const m of text.matchAll(/R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})/gi)){
+    const v=moneyBR(m[1]);if(v!==null&&!values.includes(v))values.push(v);
+  }
+  let value=null;
+  const labeled=text.match(/(?:valor(?:\s+(?:pago|do\s+pix|da\s+transa\w+|transferido|enviado))?|quantia|total)\D{0,24}?R?\$?\s*(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})/i);
+  if(labeled)value=moneyBR(labeled[1]);
+  if(value===null&&values.length)value=values[0];
+  /* Data: dd/mm/aaaa, aaaa-mm-dd ou "28 de dezembro de 2026". */
+  const months={janeiro:1,fevereiro:2,marco:3,abril:4,maio:5,junho:6,julho:7,agosto:8,setembro:9,outubro:10,novembro:11,dezembro:12};
+  const dates=[];
+  const pushDate=(y,m,d,idx)=>{y=+y;m=+m;d=+d;
+    if(y>=2020&&y<=2100&&m>=1&&m<=12&&d>=1&&d<=31)
+      dates.push({iso:y+'-'+pad2(m)+'-'+pad2(d),idx})};
+  for(const m of text.matchAll(/\b(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})\b/g))pushDate(m[3],m[2],m[1],m.index);
+  for(const m of text.matchAll(/\b(\d{4})-(\d{2})-(\d{2})\b/g))pushDate(m[1],m[2],m[3],m.index);
+  for(const m of text.matchAll(/\b(\d{1,2})\s+de\s+(janeiro|fevereiro|mar[cç]o|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\s+de\s+(\d{4})\b/gi))
+    pushDate(m[3],months[normTxt(m[2]).toLowerCase()]||0,m[1],m.index);
+  let date='';
+  if(dates.length){
+    const labeledIdx=text.search(/\b(data|realizado em|efetuado em|pago em)\b/i);
+    dates.sort((a,b)=>a.idx-b.idx);
+    date=(labeledIdx>=0?(dates.find(d=>d.idx>=labeledIdx)||dates[0]):dates[0]).iso;
+  }
+  const timeM=text.match(/\b([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?\b/);
+  const time=timeM?pad2(+timeM[1])+':'+timeM[2]:'';
+  /* ID da transação Pix (E2E): E + 31 caracteres. */
+  let e2e='';
+  const e2eM=text.match(/\bE\d{8}\d{12}[A-Za-z0-9]{11}\b/)||text.match(/\bE[0-9A-Za-z]{31}\b/);
+  if(e2eM)e2e=e2eM[0].toUpperCase();
+  else{
+    const idM=text.match(/(?:id|c[oó]digo|identificador)(?:\s+da)?\s*(?:transa\w+|pix)?\s*[:\-]?\s*([A-Za-z0-9]{16,40})/i);
+    if(idM)e2e=idM[1].toUpperCase();
+  }
+  /* Destinatário: linha rotulada ou a linha seguinte ao rótulo. */
+  let recipient='';
+  const labelRe=/^(destinat[aá]rio|favorecido|recebedor|quem recebeu|recebido por|nome(?:\s+do\s+recebedor)?|para)\s*[:\-]?\s*(.*)$/i;
+  for(let i=0;i<lines.length;i++){
+    const m=lines[i].match(labelRe);
+    if(!m)continue;
+    let rest=(m[2]||'').trim();
+    if(rest.length<3&&lines[i+1]&&!labelRe.test(lines[i+1]))rest=lines[i+1].trim();
+    if(rest.length>=3&&!/(banco|ag[eê]ncia|conta|chave|cpf|cnpj)/i.test(rest)){recipient=rest;break}
+  }
+  /* Chaves Pix que aparecem no texto. */
+  const keys=[];
+  for(const m of text.matchAll(/[\w.+-]+@[\w-]+\.[\w.]+/g))keys.push(m[0].toLowerCase());
+  for(const m of text.matchAll(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi))keys.push(m[0].toLowerCase());
+  for(const m of text.matchAll(/\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g))keys.push(m[0]);
+  for(const m of text.matchAll(/\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b/g))keys.push(m[0]);
+  return {value,values,date,time,recipient,keys,e2e,text:text.slice(0,3000)};
+}
+function nameMatchesReceipt(expected,parsed){
+  const tokens=normTxt(expected).split(/[^A-Z0-9]+/).filter(t=>t.length>=3&&!['DE','DA','DO','DAS','DOS'].includes(t));
+  if(!tokens.length)return false;
+  const lines=(parsed.recipient?[parsed.recipient]:[]).concat(parsed.text.split('\n'));
+  const tokenHit=(token,words)=>words.some(w=>w===token||(w.length>=3&&token.startsWith(w))||(w.length===1&&token[0]===w));
+  return lines.some(line=>{
+    const words=normTxt(line).split(/[^A-Z0-9]+/).filter(Boolean);
+    if(!tokenHit(tokens[0],words))return false;
+    return tokens.length===1||tokens.slice(1).some(t=>tokenHit(t,words));
+  });
+}
+function keyMatchesReceipt(pixKey,parsed){
+  const key=String(pixKey||'').trim();if(!key)return false;
+  const textLow=parsed.text.toLowerCase();
+  if(key.includes('@')||/^[0-9a-f-]{36}$/i.test(key))return textLow.includes(key.toLowerCase());
+  const digits=key.replace(/\D/g,'');
+  if(digits.length>=10){
+    const textDigits=parsed.text.replace(/\D/g,'');
+    if(textDigits.includes(digits))return true;
+    if(digits.length>11&&textDigits.includes(digits.slice(-11)))return true;
+    /* CPF/CNPJ mascarado no comprovante (***.456.789-**). */
+    for(const line of parsed.text.split('\n')){
+      if(!/(chave|cpf|cnpj)/i.test(line)||!line.includes('*'))continue;
+      const masked=line.replace(/\D/g,'');
+      if(masked.length>=6&&digits.includes(masked))return true;
+    }
+  }
+  return false;
+}
+function receiptPeriodStart(c){
+  if(c.createdAt)return new Date(c.createdAt).toISOString().slice(0,10);
+  const d=new Date(c.due+'T12:00:00');d.setDate(d.getDate()-45);
+  return d.toISOString().slice(0,10);
+}
+function chargeValidUntil(c){
+  const due=new Date(c.due+'T12:00:00');
+  let y=due.getFullYear(),m=due.getMonth()+1;if(m>11){m=0;y++}
+  const day=Math.min(due.getDate(),new Date(y,m+1,0).getDate());
+  return y+'-'+pad2(m+1)+'-'+pad2(day);
+}
+function applyPayment(c,via){
+  c.status='pago';c.paid=true;c.method='pix';c.paidAt=Date.now();c.approvedAt=Date.now();c.paidVia=via;
+  c.validUntil=chargeValidUntil(c);
+  const a=userById(c.alunoId);
+  if(a&&(!a.accessUntil||c.validUntil>a.accessUntil))a.accessUntil=c.validUntil;
+  return c.validUntil;
+}
+function checkReceipt(c,personal,parsed,hash){
+  const checks={},divergences=[];
+  if(parsed.value===null){checks.valor=null;divergences.push('Valor não reconhecido no comprovante')}
+  else if(parsed.value+0.005>=c.value)checks.valor=true;
+  else{checks.valor=false;divergences.push('Valor lido '+money(parsed.value)+' é menor que a cobrança de '+money(c.value))}
+  if(nameMatchesReceipt(personal.pixName||personal.name,parsed)||keyMatchesReceipt(personal.pixKey,parsed))checks.destino=true;
+  else if(parsed.recipient||parsed.keys.length){checks.destino=false;
+    divergences.push('Destinatário lido ('+(parsed.recipient||parsed.keys[0])+') não confere com '+(personal.pixName||personal.name))}
+  else{checks.destino=null;divergences.push('Destinatário não reconhecido no comprovante')}
+  const start=receiptPeriodStart(c);
+  if(!parsed.date){checks.data=null;divergences.push('Data não reconhecida no comprovante')}
+  else if(parsed.date<start){checks.data=false;
+    divergences.push('Data lida '+fmtDate(parsed.date)+' é anterior à emissão da cobrança ('+fmtDate(start)+')')}
+  else if(parsed.date>today()){checks.data=false;
+    divergences.push('Data lida '+fmtDate(parsed.date)+' está no futuro')}
+  else checks.data=true;
+  const reused=DB.charges.some(o=>o.id!==c.id&&(
+    (parsed.e2e&&o.receiptCheck&&o.receiptCheck.e2e===parsed.e2e&&['pago','aguardando'].includes(o.status))||
+    (hash&&o.receipt&&o.receipt.hash===hash&&o.status==='pago')));
+  checks.reuso=!reused;
+  if(reused)divergences.push('Este comprovante/transação já foi usado em outra cobrança');
+  return {checks,divergences,ok:Object.values(checks).every(v=>v===true)};
+}
+const scriptCache={};
+function loadExternalScript(src,globalName){
+  if(window[globalName])return Promise.resolve(window[globalName]);
+  if(scriptCache[src])return scriptCache[src];
+  scriptCache[src]=new Promise((resolve,reject)=>{
+    const s=document.createElement('script');s.src=src;s.async=true;
+    const timer=setTimeout(()=>reject(new Error('tempo esgotado ao carregar o leitor')),45000);
+    s.onload=()=>{clearTimeout(timer);window[globalName]?resolve(window[globalName]):reject(new Error('leitor não carregou'))};
+    s.onerror=()=>{clearTimeout(timer);delete scriptCache[src];reject(new Error('sem internet para carregar o leitor'))};
+    document.head.appendChild(s);
+  });
+  return scriptCache[src];
+}
+async function ocrReceiptImage(src){
+  const T=await loadExternalScript('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js','Tesseract');
+  const {data}=await T.recognize(src,'por');
+  return (data&&data.text)||'';
+}
+async function extractReceiptText(file){
+  if(file.type==='application/pdf'){
+    const lib=await loadExternalScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js','pdfjsLib');
+    lib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    const pdf=await lib.getDocument({data:await file.arrayBuffer()}).promise;
+    let text='';
+    for(let p=1;p<=Math.min(pdf.numPages,5);p++){
+      const page=await pdf.getPage(p);
+      const tc=await page.getTextContent();
+      text+=tc.items.map(it=>it.str+(it.hasEOL?'\n':' ')).join('')+'\n';
+    }
+    if(text.trim().length>=20)return {text,source:'pdf'};
+    /* PDF escaneado (sem texto): desenha a 1ª página e lê com OCR. */
+    const page=await pdf.getPage(1);
+    const viewport=page.getViewport({scale:2});
+    const canvas=document.createElement('canvas');
+    canvas.width=viewport.width;canvas.height=viewport.height;
+    await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise;
+    return {text:await ocrReceiptImage(canvas),source:'pdf-ocr'};
+  }
+  return {text:await ocrReceiptImage(file),source:'ocr'};
+}
+async function fileHash(file){
+  try{
+    const buf=await file.arrayBuffer();
+    if(crypto&&crypto.subtle){
+      const digest=await crypto.subtle.digest('SHA-256',buf);
+      return [...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,'0')).join('');
+    }
+    const bytes=new Uint8Array(buf);let h=5381;
+    for(let i=0;i<bytes.length;i++)h=((h<<5)+h+bytes[i])>>>0;
+    return 'fnv'+h.toString(16)+'-'+file.size;
+  }catch(e){return ''}
+}
+function receiptCheckHTML(c){
+  const r=c.receiptCheck;if(!r)return '';
+  const mark=v=>v===true?'✓':v===false?'✗':'?';
+  const parts=[];
+  if(r.value!==null&&r.value!==undefined)parts.push(mark(r.checks.valor)+' valor '+money(r.value));
+  if(r.recipient)parts.push(mark(r.checks.destino)+' destino '+esc(r.recipient));
+  if(r.date)parts.push(mark(r.checks.data)+' data '+fmtDate(r.date)+(r.time?' '+r.time:''));
+  if(r.e2e)parts.push('ID '+esc(r.e2e.slice(0,12))+'…');
+  let html=parts.length?`<small>🤖 Leitura automática: ${parts.join(' · ')}</small>`:'';
+  if(r.autoApproved)html+=`<small>✅ Liberado automaticamente · acesso válido até ${fmtDate(c.validUntil)}</small>`;
+  else if(c.status==='aguardando'&&r.divergences&&r.divergences.length)
+    html+=r.divergences.map(d=>`<small>⚠ ${esc(d)}</small>`).join('');
+  return html;
+}
+
 /* ---------- Música para treino: rádio de academia ----------
    Streams públicos online (sem paywall), conferidos um a um.
    Um único elemento de áudio fora das telas: continua tocando
    ao navegar pelo app. Tocar numa rádio para a outra. */
 const RADIOS=[
- {name:'FMV FIT Radio',genre:'Alta energia · workout',icon:'🔥',url:'https://radio.webicdp.com/listen/fmvfitradiohighenergy/radio.mp3'},
- {name:'WorkoutTime',genre:'Hits para treinar',icon:'🏋',url:'https://stream.zeno.fm/60pg6mi67hytv'},
- {name:'Gong FM Workout',genre:'Workout · dance',icon:'⚡',url:'https://frontend.streamonkey.net/gongfm-workout/stream/aacp'},
- {name:'Europa 2 Fitness',genre:'Fitness · dance hits',icon:'💃',url:'https://stream.bauermedia.sk/fitness-hi.aac'},
- {name:'Power 181',genre:'Top 40 · pop',icon:'🎤',url:'https://listen.181fm.com/181-power_128k.mp3'},
- {name:'Techno Club 181',genre:'Techno · EDM',icon:'🎧',url:'https://listen.181fm.com/181-technoclub_128k.mp3'},
- {name:'The Rock 181',genre:'Rock pesado',icon:'🎸',url:'https://listen.181fm.com/181-hardrock_128k.mp3'},
- {name:'Hunter FM Pop',genre:'Pop · Brasil',icon:'🇧🇷',url:'https://live.hunter.fm/pop_normal'}
+ {name:'FMV FIT Radio',genre:'Alta energia · workout',icon:'🔥',group:'academia',url:'https://radio.webicdp.com/listen/fmvfitradiohighenergy/radio.mp3'},
+ {name:'WorkoutTime',genre:'Hits para treinar',icon:'🏋',group:'academia',url:'https://stream.zeno.fm/60pg6mi67hytv'},
+ {name:'Gong FM Workout',genre:'Workout · dance',icon:'⚡',group:'academia',url:'https://frontend.streamonkey.net/gongfm-workout/stream/aacp'},
+ {name:'Europa 2 Fitness',genre:'Fitness · dance hits',icon:'💃',group:'academia',url:'https://stream.bauermedia.sk/fitness-hi.aac'},
+ {name:'Power 181',genre:'Top 40 · pop',icon:'🎤',group:'academia',url:'https://listen.181fm.com/181-power_128k.mp3'},
+ {name:'Techno Club 181',genre:'Techno · EDM',icon:'🎧',group:'academia',url:'https://listen.181fm.com/181-technoclub_128k.mp3'},
+ {name:'The Rock 181',genre:'Rock pesado',icon:'🎸',group:'academia',url:'https://listen.181fm.com/181-hardrock_128k.mp3'},
+ {name:'Hunter FM Pop',genre:'Pop · Brasil',icon:'🇧🇷',group:'academia',url:'https://live.hunter.fm/pop_normal'},
+ /* Evangélicas para treinar: streams públicos conferidos um a um (28/12/2026). */
+ {name:'Beats Gospel Brasil',genre:'Evangélica · gospel Brasil',icon:'✝️',group:'evangelica',url:'https://stm30.xcast.com.br:7924/stream'},
+ {name:'Boost Radio',genre:'Evangélica · hip hop cristão',icon:'🙌',group:'evangelica',url:'https://gateway.cdnstream1.com/boost-live'},
+ {name:'Air1',genre:'Evangélica · worship internacional',icon:'🕊️',group:'evangelica',url:'https://maestro.emfcdn.com/stream_for/air1/airable/aac'},
+ {name:'Rádio Capital Gospel',genre:'Evangélica · louvor',icon:'🎶',group:'evangelica',url:'https://radiosnet.site/stream/radiocapitalgospel'},
+ {name:'Rádio Central Gospel',genre:'Evangélica · louvor',icon:'🎵',group:'evangelica',url:'https://radiosnet.site/stream/radiocentralgospel'},
+ {name:'Grande Rio Gospel',genre:'Evangélica · louvores',icon:'📻',group:'evangelica',url:'https://stm4.xcast.com.br:6858/stream'},
+ {name:'Nova Rádio IPB',genre:'Evangélica · louvor presbiteriano',icon:'⛪',group:'evangelica',url:'https://sc4s.cdn.upx.com:9000/stream'}
 ];
+let radioFilter=localStorage.getItem('difit-radio-filter')||'todas';
+if(!['todas','academia','evangelica'].includes(radioFilter))radioFilter='todas';
+window.setRadioFilter=f=>{radioFilter=f;localStorage.setItem('difit-radio-filter',f);render()};
 let radioIdx=parseInt(localStorage.getItem('difit-radio')??'-1',10);
 if(!(radioIdx>=0&&radioIdx<RADIOS.length))radioIdx=-1;
 let radioState='parado'; /* parado|carregando|tocando|pausado|erro */
@@ -240,17 +460,26 @@ function vMusica(u){
         data-radio-btn="${heroIdx}" onclick="toggleRadio(${heroIdx})"
         aria-label="Tocar ou pausar">${radioState==='tocando'?'⏸':radioState==='carregando'?'…':'▶'}</button>
       <span class="eq ${radioState==='tocando'?'on':''}" id="radio-eq" aria-hidden="true"><i></i><i></i><i></i></span>
-      <span class="sub" style="margin:0">${radioIdx>=0?esc(RADIOS[radioIdx].genre):'8 rádios para escolher'}</span>
+      <span class="sub" style="margin:0">${radioIdx>=0?esc(RADIOS[radioIdx].genre):RADIOS.length+' rádios para escolher'}</span>
     </div></div>
   ${exec?`<button class="btn ghost mb" onclick="go('executar')">← Voltar ao treino em andamento</button>`:''}
   <h2>Escolha a rádio</h2>
-  ${RADIOS.map((r,i)=>`<div class="item radio-row ${i===radioIdx&&radioState!=='parado'?'on':''}" data-radio-row="${i}">
+  <div class="chips" role="tablist" aria-label="Filtrar rádios">
+    <button class="chip ${radioFilter==='todas'?'on':''}" onclick="setRadioFilter('todas')">Todas</button>
+    <button class="chip ${radioFilter==='academia'?'on':''}" onclick="setRadioFilter('academia')">🏋 Academia</button>
+    <button class="chip ${radioFilter==='evangelica'?'on':''}" onclick="setRadioFilter('evangelica')">✝️ Evangélicas</button>
+  </div>
+  ${[['academia','🏋 Academia'],['evangelica','✝️ Evangélicas para treinar']]
+    .filter(([g])=>radioFilter==='todas'||radioFilter===g)
+    .map(([g,label])=>`<h2 class="radio-group">${label}</h2>`+RADIOS.map((r,i)=>({r,i}))
+      .filter(({r})=>r.group===g)
+      .map(({r,i})=>`<div class="item radio-row ${i===radioIdx&&radioState!=='parado'?'on':''}" data-radio-row="${i}">
     <div class="avatar">${r.icon}</div>
     <div class="grow"><h3>${esc(r.name)}</h3><small>${esc(r.genre)}</small></div>
     <button class="radio-play ${i===radioIdx&&(radioState==='tocando'||radioState==='carregando')?'on':''}"
       data-radio-btn="${i}" onclick="toggleRadio(${i})"
       aria-label="Tocar ${esc(r.name)}">${i===radioIdx&&radioState==='tocando'?'⏸':i===radioIdx&&radioState==='carregando'?'…':'▶'}</button>
-  </div>`).join('')}
+  </div>`).join('')).join('')}
   <div class="demo">As rádios são transmissões públicas online e precisam de internet. Se uma não tocar no seu aparelho, escolha outra da lista.</div>`;
 }
 
@@ -262,7 +491,7 @@ const ICONS={
  progresso:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg>',
  mais:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg>'};
 
-function logo(){return `<div class="logo"><img class="logo-img" src="logo-difit-horizontal.png?v=9" alt="DiFit Personal Trainer"></div>`}
+function logo(){return `<div class="logo"><img class="logo-img" src="logo-difit-horizontal.png?v=11" alt="DiFit Personal Trainer"></div>`}
 function nav(){
   const items=[['inicio','Início'],['treinos','Treinos'],['exercicios','Exercícios'],['progresso','Progresso'],['mais','Mais']];
   return `<nav class="nav">${items.map(([v,l])=>`<button class="${view===v?'on':''}" onclick="go('${v}')">${ICONS[v]}${l}</button>`).join('')}</nav>`;
@@ -287,12 +516,50 @@ function render(){
   const screens={inicio:vInicio,treinos:vTreinos,exercicios:vExercicios,progresso:vProgresso,mais:vMais,
     alunos:vAlunos,aluno:vAluno,montar:vMontar,executar:vExecutar,chat:vChat,financeiro:vFinanceiro,
     medidas:vMedidas,musica:vMusica,bloqueado:vBloqueado};
-  $('#app').innerHTML=`<main class="screen">${(screens[view]||vInicio)(u)}</main>${u.blocked?'':miniPlayer()}${nav()}${payModal(u)}`;
+  $('#app').innerHTML=`<main class="screen">${(screens[view]||vInicio)(u)}</main>${u.blocked?'':miniPlayer()}${nav()}${payModal(u)}${receiptReading?`<div class="gif-modal"><div class="gif-card receipt-card center">
+    <div class="spinner" aria-hidden="true"></div>
+    <h3>Lendo seu comprovante…</h3>
+    <p class="sub">Reconhecendo valor, destinatário e data para liberar seu acesso. Pode levar alguns segundos.</p></div></div>`:''}`;
   document.body.classList.toggle('has-mini',!!miniPlayer());
   if(view==='executar'&&exec){const tick=()=>{const el=$('#elapsed');if(!el)return;const s2=Math.floor((Date.now()-exec.started)/1000);el.textContent=Math.floor(s2/60)+'m '+String(s2%60).padStart(2,'0')+'s'};tick();elapsedInt=setInterval(tick,1000)}
 }
+
+/* ---------- Compartilhar o DiFit / convite ---------- */
+const APP_URL='https://difit.vercel.app';
+async function shareLink(title,text,url){
+  if(navigator.share){
+    try{await navigator.share({title,text,url});return}catch(e){
+      if(e&&e.name==='AbortError')return}
+  }
+  /* Sem compartilhamento nativo: folha própria com copiar link e WhatsApp. */
+  document.querySelector('.share-sheet')?.remove();
+  const wa='https://wa.me/?text='+encodeURIComponent(text+' '+url);
+  const el=document.createElement('div');
+  el.className='share-sheet';
+  el.innerHTML=`<div class="share-card">
+    <button class="gif-close" aria-label="Fechar">✕</button>
+    <h3>${esc(title)}</h3>
+    <p class="sub">${esc(text)}</p>
+    <div class="copyrow"><input readonly value="${esc(url)}" aria-label="Link">
+    <button class="btn small lime" data-copy>Copiar link</button></div>
+    <a class="btn mt" href="${wa}" target="_blank" rel="noopener">Enviar pelo WhatsApp</a>
+  </div>`;
+  el.addEventListener('click',e=>{if(e.target===el)el.remove()});
+  el.querySelector('.gif-close').onclick=()=>el.remove();
+  el.querySelector('[data-copy]').onclick=async()=>{
+    try{await navigator.clipboard.writeText(url);toast('Link copiado!')}
+    catch(e){el.querySelector('input').select();document.execCommand('copy');toast('Link copiado!')}
+    el.remove()};
+  document.body.appendChild(el);
+}
+window.shareApp=()=>shareLink('DiFit Personal Trainer',
+  'Conheça o DiFit: o personal monta o treino, o aluno executa e os dois acompanham a evolução. Abra no navegador e instale na tela inicial:',
+  APP_URL);
+const SHARE_ICON='<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4"/><path d="m7.5 8 4.5-4.5L16.5 8"/><path d="M5 13v6a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-6"/></svg>';
+function shareBtn(){return `<button class="theme-btn share-btn" onclick="shareApp()" aria-label="Compartilhar o DiFit" title="Compartilhar o DiFit">${SHARE_ICON}</button>`}
+
 function header(u,title,sub){
-  return `<div class="top">${logo()}<div style="display:flex;gap:8px;align-items:center"><span class="pill">${u.role==='personal'?'Personal':'Aluno'}</span><button class="theme-btn" onclick="toggleTheme()" aria-label="Alternar tema">${theme==='dark'?'☀':'☾'}</button></div></div>
+  return `<div class="top">${logo()}<div style="display:flex;gap:8px;align-items:center"><span class="pill">${u.role==='personal'?'Personal':'Aluno'}</span>${shareBtn()}<button class="theme-btn" onclick="toggleTheme()" aria-label="Alternar tema">${theme==='dark'?'☀':'☾'}</button></div></div>
   <h1>${title}</h1><p class="sub">${sub}</p>`;
 }
 
@@ -301,8 +568,8 @@ function renderAuth(){
   const invite=new URLSearchParams(location.search).get('convite');
   if(invite)authRole='aluno';
   $('#app').innerHTML=`<main class="screen">
-    <div class="hero"><div class="hero-top"><button class="theme-btn" onclick="toggleTheme()" aria-label="Alternar tema">${theme==='dark'?'☀':'☾'}</button></div>
-      <div class="logo-hero"><img src="logo-difit.png?v=9" alt="DiFit Personal Trainer"></div>
+    <div class="hero"><div class="hero-top">${shareBtn()}<button class="theme-btn" onclick="toggleTheme()" aria-label="Alternar tema">${theme==='dark'?'☀':'☾'}</button></div>
+      <div class="logo-hero"><img src="logo-difit.png?v=11" alt="DiFit Personal Trainer"></div>
       <h1>Seu treino,<br>simples de seguir.</h1>
       <p class="sub">Personal monta. Aluno executa. Os dois acompanham a evolução.</p></div>
     <div class="seg">
@@ -429,10 +696,11 @@ function vInicio(u){
   ${ws.map(w=>`<button class="item" onclick="startExec('${w.id}')"><div class="avatar teal">🏋</div>
     <div class="grow"><h3>${esc(w.name)}</h3><small>${w.items.map(i=>esc(exById(i.exId).name)).join(' · ')}</small></div><span>›</span></button>`).join('')||'<div class="card empty">Seu personal ainda não montou sua ficha.</div>'}`;
 }
-window.invite=async()=>{
-  const link=location.origin+location.pathname+'?convite='+session;
-  try{await navigator.clipboard.writeText(link);toast('Link de convite copiado! Envie ao aluno.')}
-  catch(e){prompt('Copie o link de convite:',link)}
+window.invite=()=>{
+  const link=APP_URL+'/?convite='+session;
+  shareLink('Convite DiFit',
+    'Você foi convidado para treinar no DiFit com seu personal. Abra o link, crie sua conta de aluno e comece:',
+    link);
 };
 
 /* ---------- Treinos / montador ---------- */
@@ -691,7 +959,7 @@ window.createAluno=()=>{
   if($('#na-charge').checked&&monthly>0){
     const due=nextDueDate(dueDay);
     DB.charges.push({id:uid(),alunoId:a.id,desc:'Mensalidade '+new Date(due+'T12:00:00').toLocaleDateString('pt-BR',{month:'long'}),
-      value:monthly,due,paid:false,status:'pendente'});
+      value:monthly,due,paid:false,status:'pendente',createdAt:Date.now()});
   }
   alunoFormOpen=false;save();selectedAlunoId=a.id;view='aluno';render();
   toast('Aluno cadastrado ✓ Passe e-mail e senha inicial para ele.');
@@ -827,6 +1095,8 @@ function chargeCard(c,u){
     <div class="grow"><h3>${esc(c.desc)}</h3>
     <small>${personal?esc(a?.name||'')+' · ':''}vence ${fmtDate(c.due)}${c.status==='pago'&&c.paidAt?' · pago em '+fmtDT(c.paidAt):''}</small>
     ${c.status==='aguardando'&&c.receipt?`<small>🧾 Comprovante enviado em ${fmtDT(c.receipt.at)} (${esc(c.receipt.name)})</small>`:''}
+    ${receiptCheckHTML(c)}
+    ${c.status==='pago'&&c.validUntil&&c.paidVia!=='automatico'?`<small>Acesso liberado até ${fmtDate(c.validUntil)}</small>`:''}
     ${c.status==='recusado'?`<small>Motivo: ${esc(c.rejectReason||'não informado')}</small>`:''}
     <div class="charge-actions">
     ${!personal&&c.status!=='pago'?`<button class="btn small lime" onclick="payChargeId='${c.id}';render()">${c.status==='aguardando'?'Ver Pix / trocar comprovante':'Pagar com Pix'}</button>`:''}
@@ -866,7 +1136,10 @@ function vFinanceiro(u){
       <div class="row"><div><label>Nome do recebedor</label><input id="pix-name" value="${esc(u.pixName||u.name)}"></div>
       <div><label>Cidade</label><input id="pix-city" value="${esc(u.pixCity||'')}" placeholder="Sua cidade"></div></div>
       <button class="btn lime mt" onclick="savePix()">Salvar chave Pix</button>
-      <p class="sub" style="margin:10px 0 0">O aluno paga no banco dele e envia o comprovante aqui. Não há confirmação automática do banco: quem baixa a cobrança é você, ao aprovar.</p></div>
+      <label class="checkline" style="margin-top:14px"><input type="checkbox" id="auto-approve" ${u.autoApprove!==false?'checked':''} onchange="toggleAutoApprove(this.checked)">
+      Liberação automática pelo comprovante</label>
+      <p class="sub" style="margin:8px 0 0">Ligado: ao enviar o comprovante, o app lê <b>valor, destinatário e data</b> e, se conferir com a cobrança (e o comprovante não tiver sido usado antes), baixa e libera o aluno na hora pelo período correspondente. Se algo divergir, cai para sua aprovação manual, mostrando o que foi lido. Desligado: você aprova todos manualmente.</p>
+      <p class="sub" style="margin:8px 0 0">⚠ É <b>leitura do comprovante</b>, sem consulta ao banco — não é confirmação bancária. Confira de vez em quando no seu banco e desligue se preferir aprovar tudo você mesmo.</p></div>
     <div class="chips">${filters.map(([k,l])=>`<button class="chip ${finFilter===k?'on':''}" onclick="finFilter='${k}';render()">${l}</button>`).join('')}</div>
     ${list.map(c=>chargeCard(c,u)).join('')||'<div class="card empty">Nenhuma cobrança aqui.</div>'}
     <div class="card"><h3>${editing?'Editar cobrança':'Nova cobrança'}</h3>
@@ -884,7 +1157,7 @@ function vFinanceiro(u){
   return `${header(u,'Financeiro','Pague no Pix e envie o comprovante para o personal aprovar.')}
   <div class="hero"><span class="pill">Em aberto</span>
     <h1 class="mt">${money(open.reduce((sum,c)=>sum+c.value,0))}</h1>
-    <p class="sub">${personal&&personal.pixKey?'Chave Pix do personal cadastrada ✓':'O personal ainda não cadastrou a chave Pix.'}</p></div>
+    <p class="sub">${personal&&personal.pixKey?'Chave Pix do personal cadastrada ✓':'O personal ainda não cadastrou a chave Pix.'}${u.accessUntil&&u.accessUntil>=today()?' · Acesso liberado até '+fmtDate(u.accessUntil):''}</p></div>
   <h2>Minhas cobranças</h2>
   ${list.map(c=>chargeCard(c,u)).join('')||'<div class="card empty">Nenhuma cobrança.</div>'}
   <h2>Histórico de pagamentos</h2>
@@ -894,8 +1167,15 @@ function vFinanceiro(u){
 window.savePix=()=>{
   const u=me();if(!u||u.role!=='personal')return;
   u.pixKey=$('#pix-key').value.trim();u.pixName=$('#pix-name').value.trim()||u.name;
-  u.pixCity=$('#pix-city').value.trim();save();render();
+  u.pixCity=$('#pix-city').value.trim();
+  const auto=$('#auto-approve');if(auto)u.autoApprove=auto.checked;
+  save();render();
   toast(u.pixKey?'Chave Pix salva ✓':'Chave Pix apagada');
+};
+window.toggleAutoApprove=on=>{
+  const u=me();if(!u||u.role!=='personal')return;
+  u.autoApprove=!!on;save();
+  toast(on?'Liberação automática ligada 🤖':'Liberação automática desligada: você aprova tudo');
 };
 window.saveCharge=()=>{
   const alunoId=$('#fc-aluno').value,value=parseFloat($('#fc-value').value),due=$('#fc-due').value;
@@ -907,7 +1187,7 @@ window.saveCharge=()=>{
     if(c){c.alunoId=alunoId;c.desc=desc;c.value=value;c.due=due}
     editingChargeId='';save();render();toast('Cobrança atualizada ✓');return;
   }
-  DB.charges.push({id:uid(),alunoId,desc,value,due,paid:false,status:'pendente'});
+  DB.charges.push({id:uid(),alunoId,desc,value,due,paid:false,status:'pendente',createdAt:Date.now()});
   notify(alunoId,'Nova cobrança no DiFit: '+desc+' de '+money(value)+', vence '+fmtDate(due)+'. Pague no Pix pelo Financeiro e envie o comprovante.');
   chargeAlunoId='';save();render();toast('Cobrança criada e aluno avisado ✓');
 };
@@ -927,7 +1207,7 @@ window.generateMonthly=()=>{
     const due=nextDueDate(a.dueDay||10);
     const desc='Mensalidade '+monthName;
     if(DB.charges.some(c=>c.alunoId===a.id&&c.desc.toLowerCase()===desc.toLowerCase()))return;
-    DB.charges.push({id:uid(),alunoId:a.id,desc,value:a.monthlyValue,due,paid:false,status:'pendente'});
+    DB.charges.push({id:uid(),alunoId:a.id,desc,value:a.monthlyValue,due,paid:false,status:'pendente',createdAt:Date.now()});
     notify(a.id,'Mensalidade de '+monthName+': '+money(a.monthlyValue)+', vence '+fmtDate(due)+'.');
     made++;
   });
@@ -947,7 +1227,7 @@ window.remindCharge=id=>{
 window.markPaid=id=>{
   const c=DB.charges.find(x=>x.id===id);if(!c)return;
   if(!confirm('Marcar "'+c.desc+'" como paga (recebido fora do app)?'))return;
-  c.status='pago';c.paid=true;c.method='manual';c.paidAt=Date.now();
+  applyPayment(c,'manual');
   notify(c.alunoId,'Pagamento confirmado: '+c.desc+' de '+money(c.value)+'. Obrigado! 💪');
   maybeUnblock(c.alunoId);save();render();toast('Pagamento baixado ✓');
 };
@@ -962,7 +1242,7 @@ function maybeUnblock(alunoId){
 }
 window.approveCharge=id=>{
   const c=DB.charges.find(x=>x.id===id);if(!c)return;
-  c.status='pago';c.paid=true;c.method='pix';c.paidAt=Date.now();c.approvedAt=Date.now();
+  applyPayment(c,'manual');
   notify(c.alunoId,'Comprovante aprovado: '+c.desc+' de '+money(c.value)+' paga. Obrigado! 💪');
   const unblocked=maybeUnblock(c.alunoId);
   save();render();toast(unblocked?'Pagamento aprovado e aluno desbloqueado 🔓':'Pagamento aprovado ✓');
@@ -1013,7 +1293,8 @@ function payModal(u){
     <label>Pix copia-e-cola (já com o valor)</label>
     <textarea readonly rows="3" id="pix-payload">${esc(payload)}</textarea>
     <button class="btn ghost mt" onclick="copyText(document.querySelector('#pix-payload').value,'Pix copia-e-cola copiado ✓')">Copiar Pix copia-e-cola</button>
-    <p class="sub" style="margin:12px 0 0">1. Pague no aplicativo do seu banco.<br>2. Volte aqui e envie o comprovante.<br>3. O personal aprova e baixa a cobrança.</p>
+    <p class="sub" style="margin:12px 0 0">1. Pague no aplicativo do seu banco.<br>2. Volte aqui e envie o comprovante.<br>3. O app lê <b>valor, destinatário e data</b> do comprovante e, se conferir, libera seu acesso na hora pelo período correspondente. Se algo não conferir, o personal confere e aprova.</p>
+    ${receiptCheckHTML(c)}
     <label>Comprovante (imagem ou PDF)</label>
     <input type="file" accept="image/*,application/pdf" onchange="sendReceipt(this,'${c.id}')">
     ${c.receipt?`<button class="btn ghost mt" onclick="viewReceipt('${c.id}')">Ver comprovante já enviado</button>`:''}
@@ -1032,11 +1313,56 @@ window.sendReceipt=async(input,chargeId)=>{
   const ok=await receiptPut(receiptId,file);
   if(!ok){toast('Não consegui guardar o comprovante neste aparelho');return}
   if(c.receipt)receiptDelete(c.receipt.id);
-  c.receipt={id:receiptId,name:file.name,type:file.type,size:file.size,at:Date.now()};
+  const hash=await fileHash(file);
+  c.receipt={id:receiptId,name:file.name,type:file.type,size:file.size,at:Date.now(),hash};
   c.status='aguardando';c.paid=false;c.rejectReason='';
-  notify(u.personalId,'Enviei o comprovante de '+c.desc+' ('+money(c.value)+'). Pode aprovar no Financeiro?');
+  save();
+  /* Leitura automática: valor, destinatário, data e ID da transação. */
+  receiptReading=true;render();
+  const personal=userById(u.personalId);
+  let parsed=null,source='',readError='';
+  try{
+    const r=await extractReceiptText(file);
+    source=r.source;parsed=parseReceiptText(r.text);
+    if(!parsed.text.trim())throw new Error('texto vazio');
+  }catch(e){readError=(e&&e.message)||'erro de leitura'}
+  receiptReading=false;
+  if(parsed&&personal){
+    const result=checkReceipt(c,personal,parsed,hash);
+    c.receiptCheck={at:Date.now(),source,value:parsed.value,values:parsed.values,
+      recipient:parsed.recipient,keys:parsed.keys,date:parsed.date,time:parsed.time,
+      e2e:parsed.e2e,checks:result.checks,divergences:result.divergences,
+      text:parsed.text,autoApproved:false};
+    if(result.ok&&personal.autoApprove!==false){
+      c.receiptCheck.autoApproved=true;
+      const validUntil=applyPayment(c,'automatico');
+      const wasBlocked=u.blocked;
+      maybeUnblock(c.alunoId);
+      notify(u.personalId,'🤖 Comprovante de '+u.name+' reconhecido automaticamente: '+money(parsed.value)+
+        ' para '+(parsed.recipient||personal.pixName||personal.name)+' em '+fmtDate(parsed.date)+
+        (parsed.time?' às '+parsed.time:'')+'. '+c.desc+' baixada e acesso liberado até '+fmtDate(validUntil)+
+        '. É leitura do comprovante, sem consulta ao banco — confira no seu banco quando puder.');
+      payChargeId='';save();view=u.blocked?'bloqueado':'financeiro';render();
+      toast(u.blocked?'Pagamento reconhecido ✓ Ainda há cobrança vencida em aberto'
+        :'Pagamento reconhecido ✓ Acesso liberado até '+fmtDate(validUntil));
+      return;
+    }
+    if(result.ok)c.receiptCheck.divergences=['Liberação automática desligada pelo personal: aguardando aprovação manual'];
+    notify(u.personalId,'Enviei o comprovante de '+c.desc+' ('+money(c.value)+'). Leitura automática: valor '+
+      (parsed.value!==null?money(parsed.value):'não reconhecido')+', destino '+(parsed.recipient||'não reconhecido')+
+      ', data '+(parsed.date?fmtDate(parsed.date):'não reconhecida')+'. '+
+      (c.receiptCheck.divergences.length?'Divergências: '+c.receiptCheck.divergences.join('; ')+'. Pode conferir no Financeiro?':'Aguardando sua aprovação.'));
+    payChargeId='';save();view='financeiro';render();
+    toast('Comprovante enviado ✓ Aguardando aprovação do personal');
+    return;
+  }
+  c.receiptCheck={at:Date.now(),source:'falha',value:null,values:[],recipient:'',keys:[],
+    date:'',time:'',e2e:'',checks:{valor:null,destino:null,data:null,reuso:null},
+    divergences:['Não foi possível ler o comprovante automaticamente ('+readError+'). Aprovação manual necessária.'],
+    text:'',autoApproved:false};
+  notify(u.personalId,'Enviei o comprovante de '+c.desc+' ('+money(c.value)+'). A leitura automática não conseguiu ler; pode aprovar no Financeiro?');
   payChargeId='';save();view='financeiro';render();
-  toast('Comprovante enviado ✓ Aguardando aprovação do personal');
+  toast('Comprovante enviado ✓ Leitura automática não conseguiu; o personal vai conferir');
 };
 
 /* ---------- Aluno bloqueado ---------- */
@@ -1060,7 +1386,9 @@ function vMais(u){
   <button class="item" onclick="go('medidas')"><div class="avatar">⚖</div><div class="grow"><h3>Avaliação e medidas</h3><small>Peso, cintura e braço</small></div><span>›</span></button>
   <button class="item" onclick="go('chat')"><div class="avatar teal">💬</div><div class="grow"><h3>Mensagens</h3><small>${u.role==='personal'?'Falar com aluno':'Falar com seu personal'}</small></div><span>›</span></button>
   <button class="item" onclick="go('financeiro')"><div class="avatar teal">$</div><div class="grow"><h3>Financeiro</h3><small>Mensalidades e Pix</small></div><span>›</span></button>
-  <button class="item" onclick="go('musica')"><div class="avatar teal">🎧</div><div class="grow"><h3>Música para treino</h3><small>Rádio de academia, escolha o estilo</small></div><span>›</span></button>
+  <button class="item" onclick="go('musica')"><div class="avatar teal">🎧</div><div class="grow"><h3>Música para treino</h3><small>Academia e evangélicas, escolha o estilo</small></div><span>›</span></button>
+  <button class="item" onclick="shareApp()"><div class="avatar">↗</div><div class="grow"><h3>Compartilhar o DiFit</h3><small>Enviar o link do aplicativo</small></div><span>›</span></button>
+  ${u.role==='personal'?`<button class="item" onclick="invite()"><div class="avatar">✉</div><div class="grow"><h3>Convidar aluno por link</h3><small>O aluno entra ligado a você</small></div><span>›</span></button>`:''}
   <button class="item" onclick="installApp()"><div class="avatar">⬇</div><div class="grow"><h3>Instalar o DiFit</h3><small>Adicionar à tela inicial</small></div><span>›</span></button>
   <div class="card"><h3>Minha senha</h3>
     <label>Senha atual</label><input id="my-pass-now" type="password">
