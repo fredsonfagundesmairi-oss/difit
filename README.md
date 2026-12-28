@@ -14,10 +14,15 @@ cobranças e mensagens.
   manual do personal (que pode desligar a liberação automática). É leitura do
   comprovante, **sem consulta ao banco** — não é confirmação bancária.
 - **Atualização forçada com novidades (regra de toda versão):** ao abrir ou
-  voltar ao app, ele procura versão nova, atualiza sozinho e mostra uma
-  telinha pequena dizendo o que atualizou, em tópicos, uma vez por versão.
-  Quem publicar versão nova precisa subir `APP_VERSION`, o cache do `sw.js`
-  e o `?v=N` juntos e preencher `NOVIDADES_ATUALIZACAO` no `app.js`.
+  voltar ao app, ele confere o `version.json` publicado (sem cache) e, se
+  houver versão nova, se atualiza sozinho — limpa os caches, desregistra o
+  service worker se ele estiver preso e recarrega com `?v=N` na URL (correção
+  para o iPhone com o app instalado, onde index/service worker podiam vir
+  do cache HTTP) — e mostra uma telinha pequena dizendo o que atualizou, em
+  tópicos, uma vez por versão. Se a troca automática travar, aparece a faixa
+  “Atualizar agora”. Quem publicar versão nova precisa subir `APP_VERSION`,
+  o cache do `sw.js`, o `?v=N` e o `version.json` juntos e preencher
+  `NOVIDADES_ATUALIZACAO` no `app.js`.
 - **Comprovantes por aluno/período/data:** cada comprovante é organizado em
   `DiFit — Comprovantes / aluno / período (ano-mês) / aluno_período_data_valor`
   e o personal baixa um zip já com essas pastas (ou compartilha para o Drive)
@@ -26,6 +31,13 @@ cobranças e mensagens.
 - **Contato direto com dados ocultos:** botões “Falar no WhatsApp” e
   “Enviar e-mail” (entrada e tela Mais) abrem direto, sem mostrar número
   nem e-mail escritos na tela.
+- **Barra superior com busca rápida e menu ☰:** nas telas internas, logo
+  horizontal pequeno, lupa de busca rápida (exercícios, alunos para o
+  personal, treinos/fichas e telas do app, sem precisar de acento) e as
+  3 barrinhas abrindo o menu lateral em liquid glass transparente, com os
+  atalhos conforme o perfil (início, treinos, exercícios, progresso,
+  música, financeiro/Pix, mensagens, alunos/solicitações do personal,
+  compartilhar, instalar, contato oculto, tema e sair).
 - Música para treino (rádios de academia e evangélicas, com filtro), botão
   Compartilhar (compartilhamento nativo ou copiar link/WhatsApp), animações
   dos exercícios, temas escuro (black) e claro (branco gelo com laranjas),

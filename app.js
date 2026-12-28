@@ -3,15 +3,19 @@
    para aparelhos diferentes compartilharem, será preciso backend depois.
 
    REGRA DE ATUALIZAÇÃO (pedido do Fredson, vale para TODA versão nova):
-   1) subir APP_VERSION, o cache do sw.js (difit-vN) e o ?v=N juntos;
+   1) subir APP_VERSION, o cache do sw.js (difit-vN), o ?v=N e o
+      version.json juntos (é ele que o app confere, sem cache, ao
+      abrir/voltar para saber se há versão nova publicada);
    2) preencher NOVIDADES_ATUALIZACAO com o que mudou, em tópicos curtos;
-   3) o app força a atualização sozinho ao abrir/voltar (service worker
-      novo assume e a página recarrega) e mostra a telinha de novidades
-      uma vez por versão. Nunca publicar versão nova sem os tópicos. */
-const APP_VERSION='16';
+   3) o app força a atualização sozinho ao abrir/voltar (verificador de
+      versão + service worker novo assume e a página recarrega) e mostra
+      a telinha de novidades uma vez por versão. Nunca publicar versão
+      nova sem os tópicos e sem subir o version.json. */
+const APP_VERSION='17';
 const NOVIDADES_ATUALIZACAO=[
- 'Tela de entrada enxuta: logo horizontal menor e só o login — o próprio acesso já define se você é personal (administrador) ou aluno, sem precisar escolher.',
- 'Novo por aqui? Abaixo do login, inicie sua avaliação e solicite o acesso ao personal.',
+ 'Barra superior nova: logo horizontal pequeno, busca rápida e as 3 barrinhas (☰) abrindo o menu lateral em liquid glass.',
+ 'Busca rápida: encontre exercícios, alunos, treinos e telas do aplicativo e vá direto ao lugar, sem precisar navegar.',
+ 'Atualização automática corrigida: ao abrir ou voltar ao aplicativo, ele confere a versão publicada e se atualiza sozinho, sem ficar preso na versão antiga.',
  'Todo o resto continua como estava: treinos, Pix com comprovante, música, conquistas, compartilhar e instalar em 2 cliques.'
 ];
 /* Contato de suporte: os dados NÃO aparecem escritos na tela,
@@ -648,13 +652,14 @@ const ICONS={
  progresso:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg>',
  mais:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg>'};
 
-function logo(){return `<div class="logo"><img class="logo-img" src="logo-difit-horizontal.png?v=16" alt="DiFit Personal Trainer"></div>`}
+function logo(){return `<div class="logo"><img class="logo-img" src="logo-difit-horizontal.png?v=17" alt="DiFit Personal Trainer"></div>`}
 function nav(){
   const items=[['inicio','Início'],['treinos','Treinos'],['exercicios','Exercícios'],['progresso','Progresso'],['mais','Mais']];
   return `<nav class="nav">${items.map(([v,l])=>`<button class="${view===v?'on':''}" onclick="go('${v}')">${ICONS[v]}${l}</button>`).join('')}</nav>`;
 }
 const PERSONAL_VIEWS=['alunos','aluno','montar','solicitacoes'];
 window.go=v=>{
+  closeTopOverlays();
   const u=me();if(!u)return;
   if(u.role==='aluno'&&u.blocked&&!['bloqueado','financeiro','chat','mais','musica'].includes(v)){
     view='bloqueado';render();toast('Acesso bloqueado pelo personal');return}
@@ -725,8 +730,220 @@ function contatoBtns(){
   </div>`;
 }
 
+/* ---------- Barra superior: ☰ + logo + busca rápida ----------
+   Nas telas internas: as 3 barrinhas abrem o menu lateral (gaveta)
+   em liquid glass transparente e a lupa abre a busca rápida
+   (exercícios, alunos, treinos/fichas e telas), com resultados
+   tocáveis que levam direto ao lugar. Compartilhar e tema seguem
+   na barra, como já estavam. */
+const MENU3_ICON='<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
+const SEARCH_ICON='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>';
+function topBar(u){
+  return `<div class="top">
+    <button class="theme-btn top-btn" onclick="openSideMenu()" aria-label="Abrir menu" aria-haspopup="true" title="Menu">${MENU3_ICON}</button>
+    ${logo()}
+    <div class="top-actions">
+      <button class="theme-btn top-btn" onclick="openQuickSearch()" aria-label="Busca rápida" title="Busca rápida">${SEARCH_ICON}</button>
+      ${shareBtn()}
+      <button class="theme-btn top-btn" onclick="toggleTheme()" aria-label="Alternar tema" title="Alternar tema">${theme==='dark'?'☀':'☾'}</button>
+    </div>
+  </div>`;
+}
+function closeTopOverlays(){
+  document.querySelector('.side-menu-overlay')?.remove();
+  document.querySelector('.quick-search-overlay')?.remove();
+  document.body.classList.remove('overlay-open');
+}
+window.closeTopOverlays=closeTopOverlays;
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeTopOverlays()});
+
+function sideMenuItem(icon,label,sub,action,active,badge){
+  return `<button class="side-item ${active?'on':''}" onclick="${action}">
+    <span class="side-ico">${icon}</span>
+    <span class="grow"><b>${label}</b>${sub?`<small>${sub}</small>`:''}</span>
+    ${badge?`<span class="side-badge">${badge}</span>`:''}<span class="side-arrow">›</span></button>`;
+}
+window.openSideMenu=()=>{
+  const u=me();if(!u)return;
+  closeTopOverlays();
+  const personal=u.role==='personal', bloqueado=!!u.blocked;
+  const pendentes=personal?solicitacoesPendentes().length:0;
+  const navItem=(icon,label,sub,v,badge)=>sideMenuItem(icon,label,sub,`go('${v}')`,view===v,badge);
+  const el=document.createElement('div');
+  el.className='side-menu-overlay';
+  el.innerHTML=`<aside class="side-menu" role="dialog" aria-label="Menu do DiFit">
+    <div class="side-head">
+      <img class="side-logo" src="logo-difit-horizontal.png?v=17" alt="DiFit Personal Trainer">
+      <button class="gif-close side-close" aria-label="Fechar menu">✕</button>
+    </div>
+    <div class="side-profile">
+      <div class="avatar">${esc((u.name||'?')[0])}</div>
+      <div class="grow"><h3>${esc(u.name)}</h3><small>${esc(u.email)}</small></div>
+      <span class="pill">${personal?'Personal':'Aluno'}</span>
+    </div>
+    <p class="side-label">Navegar</p>
+    ${bloqueado?'':navItem('🏠','Início','Resumo do seu dia','inicio')}
+    ${bloqueado?'':navItem('🏋','Treinos',personal?'Fichas dos alunos':'Suas fichas','treinos')}
+    ${bloqueado?'':navItem('🔎','Exercícios','Biblioteca com animações','exercicios')}
+    ${bloqueado?'':navItem('📈','Progresso','Evolução e conquistas','progresso')}
+    ${navItem('🎧','Música para treino','Academia e evangélicas','musica')}
+    ${navItem('◆','Financeiro / Pix',personal?'Cobranças e comprovantes':'Mensalidades e Pix','financeiro')}
+    ${navItem('💬','Mensagens',personal?'Falar com aluno':'Falar com seu personal','chat')}
+    ${bloqueado?'':navItem('⚖','Avaliação e medidas','Peso, cintura e braço','medidas')}
+    ${personal?`<p class="side-label">Personal</p>
+    ${navItem('👥','Meus alunos','Cadastrar, editar e bloquear','alunos')}
+    ${navItem('🌱','Solicitações','Avaliações de quem quer começar','solicitacoes',pendentes||'')}
+    ${sideMenuItem('＋','Montar treino','Nova ficha para um aluno','closeTopOverlays();newWorkout()',view==='montar')}
+    ${sideMenuItem('✉','Convidar aluno por link','O aluno entra ligado a você','closeTopOverlays();invite()')}`:''}
+    <p class="side-label">Aplicativo</p>
+    ${navItem('•••','Mais','Senha, suporte e ajustes','mais')}
+    ${sideMenuItem('↗','Compartilhar o DiFit','Enviar o link do aplicativo','closeTopOverlays();shareApp()')}
+    ${isStandalone()
+      ?sideMenuItem('✓','Aplicativo instalado','Já está na sua tela inicial','toast(\'O DiFit já está instalado ✓\')')
+      :sideMenuItem('⬇','Instalar aplicativo','2 cliques para a tela inicial','closeTopOverlays();installApp()')}
+    ${sideMenuItem(theme==='dark'?'☀':'☾','Tema '+(theme==='dark'?'claro':'escuro'),'Liquid glass nos dois','closeTopOverlays();toggleTheme()')}
+    <p class="side-label">Suporte</p>
+    <a class="side-item" href="${CONTATO_WHATS}" target="_blank" rel="noopener">
+      <span class="side-ico">${WHATS_ICON}</span>
+      <span class="grow"><b>Falar no WhatsApp</b><small>Abre direto, sem mostrar o número</small></span>
+      <span class="side-arrow">›</span></a>
+    <a class="side-item" href="${CONTATO_EMAIL}">
+      <span class="side-ico">${MAIL_ICON}</span>
+      <span class="grow"><b>Enviar e-mail</b><small>Abre direto, sem mostrar o endereço</small></span>
+      <span class="side-arrow">›</span></a>
+    <button class="btn danger side-logout" onclick="closeTopOverlays();logout()">Sair da conta</button>
+  </aside>`;
+  el.addEventListener('click',e=>{if(e.target===el)closeTopOverlays()});
+  el.querySelector('.side-close').onclick=closeTopOverlays;
+  document.body.appendChild(el);
+  document.body.classList.add('overlay-open');
+};
+
+/* Busca rápida: exercícios, alunos (personal), treinos/fichas e
+   telas do app. Sem acento na comparação ("agachamento" acha
+   "Agachamento livre", "pix" acha o Financeiro). */
+const normText=t=>String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+function quickSearchItems(u){
+  const personal=u.role==='personal', bloqueado=!!u.blocked;
+  const items=[];
+  const tela=(title,sub,icon,v,keywords)=>items.push({type:'Tela',title,sub,icon,
+    keywords:keywords||'',action:`go('${v}')`});
+  if(!bloqueado){
+    tela('Início','Resumo do seu dia','🏠','inicio','home comeco hoje');
+    tela('Treinos',personal?'Fichas dos alunos':'Suas fichas','🏋','treinos','ficha treino rotina');
+    tela('Exercícios','Biblioteca com animações','🔎','exercicios','biblioteca movimento gif');
+    tela('Progresso','Evolução, sequência e medalhas','📈','progresso','evolucao conquista medalha sequencia');
+    tela('Avaliação e medidas','Peso, cintura e braço','⚖','medidas','avaliacao peso medida cintura braco');
+  }
+  tela('Música para treino','Rádios de academia e evangélicas','🎧','musica','radio gospel evangelica som');
+  tela('Financeiro / Pix',personal?'Cobranças, comprovantes e chave Pix':'Mensalidades, Pix e comprovante','◆','financeiro','pix mensalidade pagamento cobranca comprovante fatura');
+  tela('Mensagens',personal?'Falar com aluno':'Falar com seu personal','💬','chat','conversa recado');
+  tela('Mais','Senha, suporte, instalar e ajustes','•••','mais','ajustes configuracao senha suporte');
+  if(personal){
+    tela('Meus alunos','Cadastrar, editar, bloquear e excluir','👥','alunos','aluno cadastro bloquear senha');
+    tela('Solicitações de avaliação','Quem quer começar aparece aqui','🌱','solicitacoes','avaliacao inicial novo aluno quero comecar');
+    items.push({type:'Ação',title:'Montar treino',sub:'Nova ficha para um aluno',icon:'＋',
+      keywords:'nova ficha montar criar treino',action:'closeTopOverlays();newWorkout()'});
+    items.push({type:'Ação',title:'Convidar aluno por link',sub:'O aluno entra ligado a você',icon:'✉',
+      keywords:'convite link novo aluno',action:'closeTopOverlays();invite()'});
+    myAlunos().forEach(a=>items.push({type:'Aluno',title:a.name,
+      sub:(a.goal||'Sem objetivo definido')+(a.blocked?' · Bloqueado':''),
+      icon:esc((a.name||'?')[0]),keywords:(a.email||'')+' '+(a.goal||'')+' aluno',
+      action:`openAluno('${a.id}')`}));
+    solicitacoesPendentes().forEach(a=>items.push({type:'Solicitação',title:a.nome,
+      sub:'Avaliação inicial aguardando aprovação',icon:'🌱',
+      keywords:(a.objetivo||'')+' avaliacao solicitacao novo',
+      action:`go('solicitacoes')`}));
+  }
+  if(!bloqueado){
+    allExercises().forEach(e=>items.push({type:'Exercício',title:e.name,
+      sub:e.group+' · '+e.equip,icon:'🏋',
+      keywords:e.group+' '+e.equip+' exercicio',
+      action:`openExerciseSearch('${e.id}')`}));
+    const ws=personal?DB.workouts.filter(w=>w.personalId===u.id)
+      :DB.workouts.filter(w=>w.alunoId===u.id);
+    ws.forEach(w=>{
+      const dono=personal?userById(w.alunoId):null;
+      items.push({type:'Treino',title:w.name,
+        sub:(dono?dono.name+' · ':'')+w.items.length+' exercícios · '+(personal?'toque para editar':'toque para iniciar'),
+        icon:'🏋',keywords:'ficha treino '+(dono?dono.name:'')+' '+
+          w.items.map(i=>exById(i.exId).name).join(' '),
+        action:`openWorkoutSearch('${w.id}')`});
+    });
+  }
+  return items;
+}
+window.openExerciseSearch=id=>{
+  const e=exById(id);
+  libFilter='Todos';libSearch=e.name;
+  go('exercicios');
+};
+window.openWorkoutSearch=id=>{
+  const u=me();closeTopOverlays();if(!u)return;
+  if(u.role==='personal')editWorkout(id);else startExec(id);
+};
+function quickSearchResults(u,q){
+  const query=normText(q).trim();
+  const all=quickSearchItems(u);
+  if(!query){
+    const sugestoes=all.filter(i=>i.type==='Tela');
+    return `<p class="side-label">Ir para</p>`+sugestoes.map(searchResultRow).join('')+
+      `<p class="search-hint">Digite para buscar exercícios${u.role==='personal'?', alunos':''}, treinos e telas.</p>`;
+  }
+  const termos=query.split(/\s+/);
+  const achados=all.map(i=>{
+    const titulo=normText(i.title),texto=titulo+' '+normText(i.sub)+' '+normText(i.keywords);
+    if(!termos.every(t=>texto.includes(t)))return null;
+    const pontos=(titulo.startsWith(query)?0:titulo.includes(query)?1:2);
+    return {i,pontos};
+  }).filter(Boolean).sort((a,b)=>a.pontos-b.pontos).slice(0,30).map(x=>x.i);
+  if(!achados.length)
+    return `<div class="card empty">Nada encontrado para “${esc(q)}”.<br>Tente outro nome, por exemplo “supino” ou “pix”.</div>`;
+  let ultimoTipo='';
+  return achados.map(i=>{
+    const cabecalho=i.type!==ultimoTipo?`<p class="side-label">${i.type==='Tela'?'Telas':i.type+'s'}</p>`:'';
+    ultimoTipo=i.type;
+    return cabecalho+searchResultRow(i);
+  }).join('');
+}
+function searchResultRow(i){
+  return `<button class="item search-result" onclick="${i.action}">
+    <span class="avatar">${i.icon}</span>
+    <span class="grow"><h3>${esc(i.title)}</h3><small>${esc(i.sub)}</small></span>
+    <span class="side-arrow">›</span></button>`;
+}
+window.openQuickSearch=()=>{
+  const u=me();if(!u)return;
+  closeTopOverlays();
+  const el=document.createElement('div');
+  el.className='quick-search-overlay';
+  el.innerHTML=`<div class="quick-search" role="dialog" aria-label="Busca rápida">
+    <div class="quick-search-bar">
+      <span class="quick-search-ico">${SEARCH_ICON}</span>
+      <input id="quick-search-input" type="search" autocomplete="off" enterkeyhint="search"
+        placeholder="Buscar exercício, ${u.role==='personal'?'aluno, ':''}treino ou tela…"
+        aria-label="Busca rápida">
+      <button class="quick-search-cancel" aria-label="Fechar busca">Cancelar</button>
+    </div>
+    <div class="quick-search-results" id="quick-search-results"></div>
+  </div>`;
+  const input=el.querySelector('#quick-search-input');
+  const results=el.querySelector('#quick-search-results');
+  const atualizar=()=>{results.innerHTML=quickSearchResults(u,input.value)};
+  input.addEventListener('input',atualizar);
+  input.addEventListener('keydown',e=>{
+    if(e.key==='Enter'){const primeiro=results.querySelector('.search-result');if(primeiro)primeiro.click()}
+  });
+  el.addEventListener('click',e=>{if(e.target===el)closeTopOverlays()});
+  el.querySelector('.quick-search-cancel').onclick=closeTopOverlays;
+  document.body.appendChild(el);
+  document.body.classList.add('overlay-open');
+  atualizar();
+  setTimeout(()=>input.focus(),60);
+};
+
 function header(u,title,sub){
-  return `<div class="top">${logo()}<div style="display:flex;gap:8px;align-items:center"><span class="pill">${u.role==='personal'?'Personal':'Aluno'}</span>${shareBtn()}<button class="theme-btn" onclick="toggleTheme()" aria-label="Alternar tema">${theme==='dark'?'☀':'☾'}</button></div></div>
+  return `${topBar(u)}
   <h1>${title}</h1><p class="sub">${sub}</p>`;
 }
 
@@ -1022,7 +1239,7 @@ function renderAuth(){
   const cadastro=authMode==='cadastro';
   $('#app').innerHTML=`<main class="screen auth-screen">
     <div class="auth-top">
-      <img class="auth-logo" src="logo-difit-horizontal.png?v=16" alt="DiFit Personal Trainer">
+      <img class="auth-logo" src="logo-difit-horizontal.png?v=17" alt="DiFit Personal Trainer">
       <div class="auth-top-btns">${shareBtn()}<button class="theme-btn" onclick="toggleTheme()" aria-label="Alternar tema">${theme==='dark'?'☀':'☾'}</button></div>
     </div>
     <p class="auth-tag">Seu treino, simples de seguir.</p>
@@ -1415,7 +1632,7 @@ function desenharCartao(aluno,tipo){
     const img=new Image();
     img.onload=()=>{desenhar(img);res(cv)};
     img.onerror=()=>{desenhar(null);res(cv)};
-    img.src='logo-difit.png?v=16';
+    img.src='logo-difit.png?v=17';
   });
 }
 window.cartaoConquista=async(alunoId,tipo)=>{
@@ -2158,9 +2375,99 @@ function novidadesSeNovaVersao(){
 }
 
 /* ---------- Atualização forçada do PWA ----------
-   Ao abrir/voltar, procura versão nova; o service worker novo assume
-   sozinho (skipWaiting + claim) e a página recarrega uma vez, para
-   ninguém ficar preso na versão antiga. */
+   Correção do iPhone (app instalado na tela inicial): lá o
+   index.html e o próprio service worker podem vir do cache HTTP e
+   os eventos de foco nem sempre disparam ao voltar ao app, então a
+   versão nova não chegava sozinha. Agora são três frentes juntas:
+   1) verificador de versão: ao abrir/voltar (pageshow, visibilidade,
+      foco, online e a cada 5 min) o app busca version.json SEM cache
+      e compara com APP_VERSION; se houver versão nova publicada,
+      força a troca (limpa os caches, na 2ª tentativa desregistra o
+      service worker preso e recarrega com ?v=N na URL, que fura
+      qualquer cache do index);
+   2) service worker registrado com updateViaCache:'none' (o sw.js
+      nunca vem do cache HTTP) e navegação network-first sem cache;
+   3) se mesmo assim não trocar (tentativas esgotadas), aparece uma
+      faixa com botão "Atualizar agora" — nunca fica preso em silêncio
+      nem recarregando em loop. */
+let swReg=null, verificandoVersao=false, ultimaVerificacao=0;
+async function forcarAtualizacao(versaoNova,manual){
+  const chave='difit-force-update';
+  let tentativas=0;
+  try{
+    const reg=JSON.parse(sessionStorage.getItem(chave)||'{}');
+    tentativas=(reg.versao===versaoNova)?(reg.tentativas||0):0;
+  }catch(e){}
+  if(!manual&&tentativas>=3){mostrarFaixaAtualizacao(versaoNova);return}
+  /* Manual é a última cartada (desregistra o SW e limpa tudo): se
+     mesmo assim voltar na versão antiga, a faixa reaparece sem
+     ficar recarregando em loop. */
+  tentativas=manual?3:tentativas+1;
+  try{sessionStorage.setItem(chave,JSON.stringify({versao:versaoNova,tentativas,em:Date.now()}))}catch(e){}
+  toast('Atualizando o DiFit…');
+  try{
+    if(swReg){
+      await swReg.update().catch(()=>{});
+      if(swReg.waiting)swReg.waiting.postMessage({type:'SKIP_WAITING'});
+      /* 2ª tentativa em diante: o service worker está preso na
+         versão antiga; desregistrar e limpar os caches destrava. */
+      if(tentativas>=2)await swReg.unregister().catch(()=>{});
+    }
+  }catch(e){}
+  try{
+    if('caches' in window){
+      const nomes=await caches.keys();
+      await Promise.all(nomes.map(n=>caches.delete(n)));
+    }
+  }catch(e){}
+  const destino=location.pathname+'?v='+encodeURIComponent(versaoNova)+
+    '&atualizado='+Date.now();
+  location.replace(destino);
+}
+function mostrarFaixaAtualizacao(versaoNova){
+  if(document.querySelector('.update-banner'))return;
+  const el=document.createElement('div');
+  el.className='update-banner';
+  el.innerHTML=`<span>✨ Há uma versão nova do DiFit.</span>
+    <button type="button">Atualizar agora</button>`;
+  el.querySelector('button').onclick=()=>{el.remove();forcarAtualizacao(versaoNova,true)};
+  document.body.appendChild(el);
+}
+async function verificarVersaoPublicada(forcar){
+  if(!location.protocol.startsWith('http')||verificandoVersao)return;
+  const agora=Date.now();
+  if(!forcar&&agora-ultimaVerificacao<30000)return;
+  ultimaVerificacao=agora;verificandoVersao=true;
+  try{
+    const res=await fetch('version.json?ts='+agora,{cache:'no-store'});
+    if(!res.ok)return;
+    const dados=await res.json();
+    const publicada=parseInt(dados&&dados.version,10);
+    const atual=parseInt(APP_VERSION,10);
+    if(Number.isFinite(publicada)&&publicada>atual){
+      await forcarAtualizacao(String(publicada),false);
+    }else{
+      /* Já está na versão certa: limpa o ?v=N da URL de atualização
+         e zera o contador de tentativas. */
+      try{sessionStorage.removeItem('difit-force-update')}catch(e){}
+      if(/[?&](v|atualizado)=/.test(location.search))
+        history.replaceState(null,'',location.pathname);
+    }
+  }catch(e){/* sem internet: tenta de novo ao voltar/ficar online */}
+  finally{verificandoVersao=false}
+}
+window.verificarVersaoPublicada=verificarVersaoPublicada;
+if(location.protocol.startsWith('http')){
+  /* Ao abrir e ao VOLTAR ao app (o iOS standalone nem sempre dispara
+     foco; pageshow e visibilidade são os sinais confiáveis). */
+  verificarVersaoPublicada(true);
+  window.addEventListener('pageshow',()=>verificarVersaoPublicada(true));
+  document.addEventListener('visibilitychange',()=>{
+    if(document.visibilityState==='visible')verificarVersaoPublicada(false)});
+  window.addEventListener('focus',()=>verificarVersaoPublicada(false));
+  window.addEventListener('online',()=>verificarVersaoPublicada(true));
+  setInterval(()=>verificarVersaoPublicada(false),5*60*1000);
+}
 if('serviceWorker' in navigator&&location.protocol.startsWith('http')){
   let recarregando=false;
   let jaControlava=!!navigator.serviceWorker.controller;
@@ -2171,9 +2478,12 @@ if('serviceWorker' in navigator&&location.protocol.startsWith('http')){
     if(Date.now()-ultima<15000)return;
     recarregando=true;
     sessionStorage.setItem('difit-update-reload',String(Date.now()));
+    /* Recarrega já conferindo a versão: se o index vier velho do
+       cache, o verificador força a troca pelo ?v=N. */
     location.reload();
   });
-  navigator.serviceWorker.register('sw.js').then(reg=>{
+  navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(reg=>{
+    swReg=reg;
     const procurar=()=>{reg.update().catch(()=>{})};
     const ativar=()=>{if(reg.waiting)reg.waiting.postMessage({type:'SKIP_WAITING'})};
     ativar();procurar();
@@ -2184,10 +2494,12 @@ if('serviceWorker' in navigator&&location.protocol.startsWith('http')){
         if(novo.state==='installed'&&navigator.serviceWorker.controller)ativar();
       });
     });
-    document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){procurar();ativar()}});
+    document.addEventListener('visibilitychange',()=>{
+      if(document.visibilityState==='visible'){procurar();ativar()}});
+    window.addEventListener('pageshow',()=>{procurar();ativar()});
     window.addEventListener('focus',procurar);
     window.addEventListener('online',procurar);
-    setInterval(procurar,15*60*1000);
+    setInterval(procurar,5*60*1000);
   }).catch(()=>{});
 }
 render();
