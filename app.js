@@ -1,5 +1,6 @@
 'use strict';
-/* DiFit MVP — dados locais (demonstração). Sem servidor ainda. */
+/* DiFit — personal administrador + alunos. Dados locais neste aparelho;
+   para aparelhos diferentes compartilharem, será preciso backend depois. */
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Math.random().toString(36).slice(2,9);
@@ -21,9 +22,9 @@ const EXERCISES=[
 ].map((e,i)=>({id:'ex'+i,name:e[0],group:e[1],equip:e[2],gif:e[3],poses:e[4]}));
 
 function seed(){
-  const personal={id:'u-personal',name:'Diana Rios',email:'personal@difit.app',pass:'difit123',role:'personal',whats:''};
-  const aluno={id:'u-aluno',name:'Fredson Fagundes',email:'aluno@difit.app',pass:'difit123',role:'aluno',personalId:personal.id,goal:'Perder peso e ganhar força'};
-  const aluno2={id:'u-aluno2',name:'Maria Clara',email:'maria@difit.app',pass:'difit123',role:'aluno',personalId:personal.id,goal:'Hipertrofia'};
+  const personal={id:'u-personal',name:'Diana Rios',email:'personal@difit.app',pass:'difit123',role:'personal',whats:'',pixKey:'',pixName:'Diana Rios',pixCity:'Várzea do Poço'};
+  const aluno={id:'u-aluno',name:'Fredson Fagundes',email:'aluno@difit.app',pass:'difit123',role:'aluno',personalId:personal.id,goal:'Perder peso e ganhar força',whats:'',blocked:false,monthlyValue:150,dueDay:10};
+  const aluno2={id:'u-aluno2',name:'Maria Clara',email:'maria@difit.app',pass:'difit123',role:'aluno',personalId:personal.id,goal:'Hipertrofia',whats:'',blocked:false,monthlyValue:180,dueDay:5};
   const w1={id:'w1',name:'Treino A · Peito e tríceps',alunoId:aluno.id,personalId:personal.id,items:[
     {exId:'ex0',sets:4,reps:'10',load:40,rest:90},{exId:'ex1',sets:3,reps:'12',load:16,rest:60},
     {exId:'ex2',sets:3,reps:'15',load:35,rest:45},{exId:'ex20',sets:3,reps:'12',load:25,rest:45}]};
@@ -38,18 +39,30 @@ function seed(){
               {id:'m2',alunoId:aluno.id,date:'2026-12-22',weight:86.4,waist:99,arm:36.5}],
     messages:[{id:'msg1',from:personal.id,to:aluno.id,text:'Bom dia! Hoje é Treino A. Capricha no supino 💪',at:Date.now()-36e5},
               {id:'msg2',from:aluno.id,to:personal.id,text:'Combinado! Faço às 18h.',at:Date.now()-3e6}],
-    charges:[{id:'c1',alunoId:aluno.id,desc:'Mensalidade dezembro',value:150,due:'2026-12-10',paid:true},
-             {id:'c2',alunoId:aluno.id,desc:'Mensalidade janeiro',value:150,due:'2027-01-10',paid:false},
-             {id:'c3',alunoId:aluno2.id,desc:'Mensalidade janeiro',value:180,due:'2027-01-05',paid:false}],
+    charges:[{id:'c1',alunoId:aluno.id,desc:'Mensalidade dezembro',value:150,due:'2026-12-10',paid:true,status:'pago',method:'pix',paidAt:Date.now()-18*864e5},
+             {id:'c2',alunoId:aluno.id,desc:'Mensalidade janeiro',value:150,due:'2027-01-10',paid:false,status:'pendente'},
+             {id:'c3',alunoId:aluno2.id,desc:'Mensalidade janeiro',value:180,due:'2027-01-05',paid:false,status:'pendente'}],
     customExercises:[]};
 }
 let DB;
 try{DB=JSON.parse(localStorage.getItem('difit-db'))||seed()}catch(e){DB=seed()}
 const save=()=>localStorage.setItem('difit-db',JSON.stringify(DB));
-save();
+/* Migração das versões anteriores (cobrança só tinha paid:true/false). */
+function normalizeDB(){
+  DB.users=DB.users||[];DB.workouts=DB.workouts||[];DB.history=DB.history||[];
+  DB.measures=DB.measures||[];DB.messages=DB.messages||[];DB.charges=DB.charges||[];
+  DB.customExercises=DB.customExercises||[];
+  DB.users.forEach(u=>{
+    if(u.role==='personal'){u.pixKey=u.pixKey||'';u.pixName=u.pixName||u.name;u.pixCity=u.pixCity||''}
+    else{u.blocked=!!u.blocked;u.monthlyValue=+u.monthlyValue||0;u.dueDay=+u.dueDay||10}
+  });
+  DB.charges.forEach(c=>{c.status=c.status||(c.paid?'pago':'pendente');c.paid=c.status==='pago'});
+}
+normalizeDB();save();
 let session=localStorage.getItem('difit-session')||'';
 let view='inicio', authMode='login', authRole='personal';
-let libFilter='Todos', libSearch='', builder={name:'',alunoId:'',items:[]};
+let libFilter='Todos', libSearch='', builder={id:null,name:'',alunoId:'',items:[]};
+let selectedAlunoId='', chatWith='', payChargeId='', editingChargeId='', chargeAlunoId='', finFilter='todas', alunoFormOpen=false;
 let exec=null, timerInt=null, timerLeft=0, elapsedInt=null;
 let theme=localStorage.getItem('difit-theme')||'dark';document.documentElement.dataset.theme=theme;
 window.toggleTheme=()=>{theme=theme==='dark'?'light':'dark';localStorage.setItem('difit-theme',theme);document.documentElement.dataset.theme=theme;render()};
@@ -78,7 +91,169 @@ window.showGif=id=>{
 };
 
 const myAlunos=()=>DB.users.filter(u=>u.role==='aluno'&&u.personalId===session);
-const toast=t=>{const el=$('#toast');el.textContent=t;el.classList.add('show');setTimeout(()=>el.classList.remove('show'),2600)};
+const toast=t=>{const el=$('#toast');el.textContent=t;el.classList.add('show');setTimeout(()=>el.classList.remove('show'),3000)};
+const userById=id=>DB.users.find(u=>u.id===id);
+const alunoCharges=id=>DB.charges.filter(c=>c.alunoId===id).sort((a,b)=>a.due<b.due?-1:1);
+const openCharges=id=>alunoCharges(id).filter(c=>c.status!=='pago');
+const daysUntil=d=>Math.round((new Date(d+'T12:00:00')-new Date(today()+'T12:00:00'))/864e5);
+function chargeInfo(c){
+  if(c.status==='pago')return{key:'pago',label:'Pago',cls:'ok'};
+  if(c.status==='aguardando')return{key:'aguardando',label:'Comprovante em análise',cls:'wait'};
+  if(c.status==='recusado')return{key:'recusado',label:'Comprovante recusado',cls:'late'};
+  const d=daysUntil(c.due);
+  if(d<0)return{key:'atrasada',label:'Atrasada há '+(-d)+' dia'+(d===-1?'':'s'),cls:'late'};
+  if(d===0)return{key:'vence-hoje',label:'Vence hoje',cls:'wait'};
+  if(d<=7)return{key:'vencendo',label:'Vence em '+d+' dia'+(d===1?'':'s'),cls:'wait'};
+  return{key:'pendente',label:'Pendente',cls:'wait'};
+}
+const chargeTag=c=>{const i=chargeInfo(c);return `<span class="tag ${i.cls}">${i.label}</span>`};
+const fmtDT=ts=>ts?new Date(ts).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
+function notify(to,text){DB.messages.push({id:uid(),from:session,to,text,at:Date.now()})}
+async function copyText(t,msg){
+  try{await navigator.clipboard.writeText(t);toast(msg||'Copiado ✓')}
+  catch(e){prompt('Copie:',t)}
+}
+window.copyText=copyText;
+/* Comprovantes: arquivo guardado neste aparelho (IndexedDB). */
+const idbOpen=()=>new Promise((res,rej)=>{
+  const r=indexedDB.open('difit-comprovantes',1);
+  r.onupgradeneeded=()=>r.result.createObjectStore('files');
+  r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);
+});
+async function receiptPut(id,file){
+  try{const db=await idbOpen();await new Promise((res,rej)=>{
+    const tx=db.transaction('files','readwrite');tx.objectStore('files').put(file,id);
+    tx.oncomplete=res;tx.onerror=()=>rej(tx.error)});return true}
+  catch(e){return false}
+}
+async function receiptGet(id){
+  try{const db=await idbOpen();return await new Promise((res,rej)=>{
+    const rq=db.transaction('files').objectStore('files').get(id);
+    rq.onsuccess=()=>res(rq.result||null);rq.onerror=()=>rej(rq.error)})}
+  catch(e){return null}
+}
+async function receiptDelete(id){
+  try{const db=await idbOpen();db.transaction('files','readwrite').objectStore('files').delete(id)}catch(e){}
+}
+/* Pix copia-e-cola (BR Code) gerado no próprio aparelho.
+   É só a cobrança para o aluno pagar no banco dele: não há
+   confirmação bancária automática nesta versão local. */
+const pixNorm=(t,max)=>String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+  .toUpperCase().replace(/[^A-Z0-9 ]/g,'').trim().slice(0,max);
+function pixPayload(personal,charge){
+  const tlv=(id,v)=>id+String(v.length).padStart(2,'0')+v;
+  const txid=('DIFIT'+charge.id).toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,25);
+  let p=tlv('00','01')
+    +tlv('26',tlv('00','br.gov.bcb.pix')+tlv('01',personal.pixKey.trim()))
+    +tlv('52','0000')+tlv('53','986')
+    +tlv('54',Number(charge.value).toFixed(2))
+    +tlv('58','BR')
+    +tlv('59',pixNorm(personal.pixName||personal.name,25)||'DIFIT')
+    +tlv('60',pixNorm(personal.pixCity,15)||'BRASIL')
+    +tlv('62',tlv('05',txid))+'6304';
+  let crc=0xFFFF;
+  for(let i=0;i<p.length;i++){crc^=p.charCodeAt(i)<<8;
+    for(let j=0;j<8;j++)crc=(crc&0x8000)?((crc<<1)^0x1021):(crc<<1);crc&=0xFFFF}
+  return p+crc.toString(16).toUpperCase().padStart(4,'0');
+}
+
+/* ---------- Música para treino: rádio de academia ----------
+   Streams públicos online (sem paywall), conferidos um a um.
+   Um único elemento de áudio fora das telas: continua tocando
+   ao navegar pelo app. Tocar numa rádio para a outra. */
+const RADIOS=[
+ {name:'FMV FIT Radio',genre:'Alta energia · workout',icon:'🔥',url:'https://radio.webicdp.com/listen/fmvfitradiohighenergy/radio.mp3'},
+ {name:'WorkoutTime',genre:'Hits para treinar',icon:'🏋',url:'https://stream.zeno.fm/60pg6mi67hytv'},
+ {name:'Gong FM Workout',genre:'Workout · dance',icon:'⚡',url:'https://frontend.streamonkey.net/gongfm-workout/stream/aacp'},
+ {name:'Europa 2 Fitness',genre:'Fitness · dance hits',icon:'💃',url:'https://stream.bauermedia.sk/fitness-hi.aac'},
+ {name:'Power 181',genre:'Top 40 · pop',icon:'🎤',url:'https://listen.181fm.com/181-power_128k.mp3'},
+ {name:'Techno Club 181',genre:'Techno · EDM',icon:'🎧',url:'https://listen.181fm.com/181-technoclub_128k.mp3'},
+ {name:'The Rock 181',genre:'Rock pesado',icon:'🎸',url:'https://listen.181fm.com/181-hardrock_128k.mp3'},
+ {name:'Hunter FM Pop',genre:'Pop · Brasil',icon:'🇧🇷',url:'https://live.hunter.fm/pop_normal'}
+];
+let radioIdx=parseInt(localStorage.getItem('difit-radio')??'-1',10);
+if(!(radioIdx>=0&&radioIdx<RADIOS.length))radioIdx=-1;
+let radioState='parado'; /* parado|carregando|tocando|pausado|erro */
+const radioAudio=new Audio();radioAudio.preload='none';
+function radioStatusText(){
+  if(radioIdx<0)return 'Escolha uma rádio abaixo para começar';
+  const n=RADIOS[radioIdx].name;
+  return {carregando:'Conectando em '+n+'…',tocando:'Tocando agora: '+n,
+    pausado:'Pausado: '+n,erro:'Não foi possível tocar '+n+'. Tente outra rádio.',
+    parado:'Escolha uma rádio abaixo'}[radioState];
+}
+function radioUI(){
+  document.querySelectorAll('[data-radio-btn]').forEach(b=>{const i=+b.dataset.radioBtn;
+    const active=i===radioIdx&&(radioState==='tocando'||radioState==='carregando');
+    b.textContent=(i===radioIdx&&radioState==='tocando')?'⏸':(i===radioIdx&&radioState==='carregando')?'…':'▶';
+    b.classList.toggle('on',active)});
+  document.querySelectorAll('[data-radio-row]').forEach(r=>
+    r.classList.toggle('on',+r.dataset.radioRow===radioIdx&&radioState!=='parado'));
+  const st=$('#radio-status');if(st)st.textContent=radioStatusText();
+  const now=$('#radio-now');if(now&&radioIdx>=0)now.textContent=RADIOS[radioIdx].name;
+  const eq=$('#radio-eq');if(eq)eq.classList.toggle('on',radioState==='tocando');
+  const html=miniPlayer(),mini=$('#mini-player');
+  if(mini)mini.outerHTML=html;
+  else if(html){const nv=document.querySelector('.nav');if(nv)nv.insertAdjacentHTML('beforebegin',html)}
+  document.body.classList.toggle('has-mini',!!miniPlayer());
+}
+window.toggleRadio=i=>{
+  if(i===radioIdx&&radioState==='tocando'){radioAudio.pause();radioState='pausado';radioUI();return}
+  radioIdx=i;localStorage.setItem('difit-radio',String(i));
+  radioState='carregando';radioUI();
+  radioAudio.src=RADIOS[i].url;radioAudio.load();
+  const fail=()=>{if(radioState==='carregando'){radioState='erro';radioUI();toast('Não foi possível tocar essa rádio agora')}};
+  radioAudio.play().then(()=>{if(radioState==='carregando'){radioState='tocando';radioUI()}}).catch(fail);
+  try{if('mediaSession' in navigator){
+    navigator.mediaSession.metadata=new MediaMetadata({title:RADIOS[i].name,
+      artist:'DiFit · Música para treino',album:'Rádio de academia'});
+    navigator.mediaSession.setActionHandler('play',()=>toggleRadio(radioIdx));
+    navigator.mediaSession.setActionHandler('pause',()=>toggleRadio(radioIdx));
+    navigator.mediaSession.setActionHandler('stop',()=>stopRadio());
+  }}catch(e){}
+};
+window.stopRadio=()=>{radioAudio.pause();radioAudio.removeAttribute('src');radioAudio.load();
+  radioState='parado';radioUI()};
+radioAudio.addEventListener('playing',()=>{radioState='tocando';radioUI()});
+radioAudio.addEventListener('waiting',()=>{if(radioState==='tocando'){radioState='carregando';radioUI()}});
+radioAudio.addEventListener('error',()=>{if(radioState==='carregando'||radioState==='tocando'){
+  radioState='erro';radioUI();toast('A rádio parou. Tente outra.')}});
+function miniPlayer(){
+  if(radioIdx<0||radioState==='parado'||view==='musica'||!me())return '';
+  const r=RADIOS[radioIdx];
+  const label={tocando:'Tocando agora',carregando:'Conectando…',erro:'Erro ao tocar',pausado:'Pausado'}[radioState]||'';
+  return `<div class="mini-player" id="mini-player"><span class="mp-icon">${r.icon}</span>
+  <div class="mp-grow" onclick="go('musica')" role="button" aria-label="Abrir música para treino">
+  <b>${esc(r.name)}</b><small>${label} · toque para abrir</small></div>
+  <button class="mp-btn" data-radio-btn="${radioIdx}" onclick="toggleRadio(${radioIdx})"
+    aria-label="Tocar ou pausar">${radioState==='tocando'?'⏸':radioState==='carregando'?'…':'▶'}</button>
+  <button class="mp-x" onclick="stopRadio()" aria-label="Fechar player">✕</button></div>`;
+}
+function vMusica(u){
+  const heroIdx=radioIdx>=0?radioIdx:0;
+  return `${header(u,'Música para treino','Rádio de academia: escolha o estilo e aperte o play. Continua tocando enquanto você navega no app e treina.')}
+  <div class="hero radio-hero"><span class="pill">🎧 Rádio de academia</span>
+    <h1 class="mt" id="radio-now">${radioIdx>=0?esc(RADIOS[radioIdx].name):'Escolha sua rádio'}</h1>
+    <p class="sub" id="radio-status">${radioStatusText()}</p>
+    <div style="display:flex;align-items:center;gap:14px">
+      <button class="radio-play big ${radioState==='tocando'||radioState==='carregando'?'on':''}"
+        data-radio-btn="${heroIdx}" onclick="toggleRadio(${heroIdx})"
+        aria-label="Tocar ou pausar">${radioState==='tocando'?'⏸':radioState==='carregando'?'…':'▶'}</button>
+      <span class="eq ${radioState==='tocando'?'on':''}" id="radio-eq" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span class="sub" style="margin:0">${radioIdx>=0?esc(RADIOS[radioIdx].genre):'8 rádios para escolher'}</span>
+    </div></div>
+  ${exec?`<button class="btn ghost mb" onclick="go('executar')">← Voltar ao treino em andamento</button>`:''}
+  <h2>Escolha a rádio</h2>
+  ${RADIOS.map((r,i)=>`<div class="item radio-row ${i===radioIdx&&radioState!=='parado'?'on':''}" data-radio-row="${i}">
+    <div class="avatar">${r.icon}</div>
+    <div class="grow"><h3>${esc(r.name)}</h3><small>${esc(r.genre)}</small></div>
+    <button class="radio-play ${i===radioIdx&&(radioState==='tocando'||radioState==='carregando')?'on':''}"
+      data-radio-btn="${i}" onclick="toggleRadio(${i})"
+      aria-label="Tocar ${esc(r.name)}">${i===radioIdx&&radioState==='tocando'?'⏸':i===radioIdx&&radioState==='carregando'?'…':'▶'}</button>
+  </div>`).join('')}
+  <div class="demo">As rádios são transmissões públicas online e precisam de internet. Se uma não tocar no seu aparelho, escolha outra da lista.</div>`;
+}
+
 
 const ICONS={
  inicio:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M3 11 12 3l9 8"/><path d="M5 10v10h14V10"/></svg>',
@@ -87,20 +262,33 @@ const ICONS={
  progresso:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg>',
  mais:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg>'};
 
-function logo(){return `<div class="logo"><img class="logo-img" src="logo-difit-horizontal.png?v=6" alt="DiFit Personal Trainer"></div>`}
+function logo(){return `<div class="logo"><img class="logo-img" src="logo-difit-horizontal.png?v=9" alt="DiFit Personal Trainer"></div>`}
 function nav(){
   const items=[['inicio','Início'],['treinos','Treinos'],['exercicios','Exercícios'],['progresso','Progresso'],['mais','Mais']];
   return `<nav class="nav">${items.map(([v,l])=>`<button class="${view===v?'on':''}" onclick="go('${v}')">${ICONS[v]}${l}</button>`).join('')}</nav>`;
 }
-window.go=v=>{view=v;render();window.scrollTo(0,0)};
+const PERSONAL_VIEWS=['alunos','aluno','montar'];
+window.go=v=>{
+  const u=me();if(!u)return;
+  if(u.role==='aluno'&&u.blocked&&!['bloqueado','financeiro','chat','mais','musica'].includes(v)){
+    view='bloqueado';render();toast('Acesso bloqueado pelo personal');return}
+  if(u.role!=='personal'&&PERSONAL_VIEWS.includes(v)){
+    view='inicio';render();toast('Área exclusiva do personal');return}
+  view=v;render();window.scrollTo(0,0)
+};
+window.openAluno=id=>{selectedAlunoId=id;go('aluno')};
 
 function render(){
   clearInterval(timerInt);clearInterval(elapsedInt);
   const u=me();
   if(!u){renderAuth();return}
+  if(u.role==='aluno'&&u.blocked&&!['financeiro','chat','mais','musica'].includes(view))view='bloqueado';
+  if(u.role!=='personal'&&PERSONAL_VIEWS.includes(view))view='inicio';
   const screens={inicio:vInicio,treinos:vTreinos,exercicios:vExercicios,progresso:vProgresso,mais:vMais,
-    alunos:vAlunos,montar:vMontar,executar:vExecutar,chat:vChat,financeiro:vFinanceiro,medidas:vMedidas};
-  $('#app').innerHTML=`<main class="screen">${(screens[view]||vInicio)(u)}</main>${nav()}`;
+    alunos:vAlunos,aluno:vAluno,montar:vMontar,executar:vExecutar,chat:vChat,financeiro:vFinanceiro,
+    medidas:vMedidas,musica:vMusica,bloqueado:vBloqueado};
+  $('#app').innerHTML=`<main class="screen">${(screens[view]||vInicio)(u)}</main>${u.blocked?'':miniPlayer()}${nav()}${payModal(u)}`;
+  document.body.classList.toggle('has-mini',!!miniPlayer());
   if(view==='executar'&&exec){const tick=()=>{const el=$('#elapsed');if(!el)return;const s2=Math.floor((Date.now()-exec.started)/1000);el.textContent=Math.floor(s2/60)+'m '+String(s2%60).padStart(2,'0')+'s'};tick();elapsedInt=setInterval(tick,1000)}
 }
 function header(u,title,sub){
@@ -114,7 +302,7 @@ function renderAuth(){
   if(invite)authRole='aluno';
   $('#app').innerHTML=`<main class="screen">
     <div class="hero"><div class="hero-top"><button class="theme-btn" onclick="toggleTheme()" aria-label="Alternar tema">${theme==='dark'?'☀':'☾'}</button></div>
-      <div class="logo-hero"><img src="logo-difit.png?v=6" alt="DiFit Personal Trainer"></div>
+      <div class="logo-hero"><img src="logo-difit.png?v=9" alt="DiFit Personal Trainer"></div>
       <h1>Seu treino,<br>simples de seguir.</h1>
       <p class="sub">Personal monta. Aluno executa. Os dois acompanham a evolução.</p></div>
     <div class="seg">
@@ -131,8 +319,10 @@ function renderAuth(){
       <label>WhatsApp</label><input id="a-whats" placeholder="(74) 99999-9999" inputmode="tel">`:''}
       <label>E-mail</label><input id="a-email" type="email" placeholder="voce@email.com" autocomplete="email">
       <label>Senha</label><input id="a-pass" type="password" placeholder="Sua senha" autocomplete="${authMode==='login'?'current-password':'new-password'}">
-      <button class="btn lime mt" onclick="doAuth()">${authMode==='login'?'Entrar no DiFit':'Criar minha conta'}</button>
-      ${authMode==='login'?`<p class="center mt"><button class="link" onclick="toast('Enviamos um link de recuperação para seu e-mail (demonstração)')">Esqueci minha senha</button></p>`:''}
+      ${authMode==='cadastro'&&authRole==='aluno'&&!invite
+        ?`<div class="demo">Aluno entra por <b>convite do personal</b> ou pelo cadastro feito por ele no aplicativo. Peça o link de convite ao seu personal.</div>`
+        :`<button class="btn lime mt" onclick="doAuth()">${authMode==='login'?'Entrar no DiFit':'Criar minha conta'}</button>`}
+      ${authMode==='login'?`<p class="center mt"><button class="link" onclick="toast('Aluno: peça ao personal para redefinir sua senha. Personal: nesta versão local, guarde sua senha.')">Esqueci minha senha</button></p>`:''}
     </div>
     <div class="demo"><b>Para testar agora:</b><br>
       Personal — personal@difit.app<br>Aluno — aluno@difit.app<br>Senha dos dois: <b>difit123</b></div>
@@ -151,14 +341,18 @@ window.doAuth=()=>{
     if(!name||!email.includes('@')||pass.length<6){toast('Preencha nome, e-mail válido e senha com 6+ letras');return}
     if(DB.users.some(x=>x.email===email)){toast('Este e-mail já tem conta');return}
     const invite=new URLSearchParams(location.search).get('convite');
+    const inviter=invite?DB.users.find(x=>x.id===invite&&x.role==='personal'):null;
+    if(authRole==='aluno'&&!inviter){toast('Aluno precisa do convite do personal');return}
     const u={id:uid(),name,email,pass,role:authRole,whats:$('#a-whats').value.trim(),
-      personalId:authRole==='aluno'?(invite||DB.users.find(x=>x.role==='personal')?.id||''):''};
+      personalId:authRole==='aluno'?inviter.id:'',
+      ...(authRole==='personal'?{pixKey:'',pixName:name,pixCity:''}:{blocked:false,monthlyValue:0,dueDay:10})};
     DB.users.push(u);session=u.id;save();
   }
-  localStorage.setItem('difit-session',session);view='inicio';render();
-  toast('Bem-vindo(a) ao DiFit!');
+  localStorage.setItem('difit-session',session);
+  const logged=me();view=(logged&&logged.blocked)?'bloqueado':'inicio';render();
+  toast(logged&&logged.blocked?'Seu acesso está bloqueado':'Bem-vindo(a) ao DiFit!');
 };
-window.logout=()=>{session='';localStorage.removeItem('difit-session');view='inicio';render()};
+window.logout=()=>{stopRadio();session='';localStorage.removeItem('difit-session');view='inicio';render()};
 
 /* ---------- Início ---------- */
 const greet=()=>{const h=new Date().getHours();return h<12?'Bom dia':h<18?'Boa tarde':'Boa noite'};
@@ -171,35 +365,57 @@ function freqWeek(hist){
     return `<div><i class="${isDone?'done':i===dow?'today':''}">${isDone?'✓':i===dow?'!':''}</i><span>${d}</span></div>`}).join('')}</div></div>`;
 }
 function menuGrid(u){
-  const t=(icon,label,view)=>`<button class="menu-tile" onclick="go('${view}')"><span class="avatar teal">${icon}</span>${label}</button>`;
+  const t=(icon,label,view,wide)=>`<button class="menu-tile ${wide?'wide':''}" onclick="go('${view}')"><span class="avatar teal">${icon}</span>${label}</button>`;
   return `<div class="menu-grid">${t('🏋','Treinos','treinos')}${t('＋','Treinos extras','treinos')}
   ${t('⚖','Avaliações','medidas')}${t('📈','Meu progresso','progresso')}
-  ${t('$','Faturas','financeiro')}${t('💬','Mensagens','chat')}</div>`;
+  ${t('$','Faturas','financeiro')}${t('💬','Mensagens','chat')}
+  ${t('🎧','Música para treino','musica',true)}</div>`;
 }
 
 function vInicio(u){
   if(u.role==='personal'){
     const alunos=myAlunos(), charges=DB.charges.filter(c=>alunos.some(a=>a.id===c.alunoId));
-    const open=charges.filter(c=>!c.paid).reduce((s,c)=>s+c.value,0);
+    const open=charges.filter(c=>c.status!=='pago').reduce((sum,c)=>sum+c.value,0);
+    const waiting=charges.filter(c=>c.status==='aguardando');
+    const late=charges.filter(c=>['pendente','recusado'].includes(c.status)&&c.due<today());
     const week=DB.history.filter(h=>alunos.some(a=>a.id===h.alunoId)&&Date.now()-new Date(h.date)<7*864e5).length;
-    return `${header(u,'Olá, '+esc(u.name.split(' ')[0])+' 👋','Resumo dos seus alunos hoje.')}
+    return `${header(u,'Olá, '+esc(u.name.split(' ')[0])+' 👋','Você é o administrador: alunos, treinos, cobranças e bloqueios.')}
     <div class="grid2">
-      <div class="stat"><b>${alunos.length}</b><span>Alunos ativos</span></div>
+      <div class="stat"><b>${alunos.filter(a=>!a.blocked).length}</b><span>Alunos ativos</span></div>
       <div class="stat"><b>${week}</b><span>Treinos na semana</span></div>
       <div class="stat"><b>${DB.workouts.filter(w=>w.personalId===u.id).length}</b><span>Fichas montadas</span></div>
-      <div class="stat"><b>${money(open)}</b><span>A receber</span></div>
+      <div class="stat"><b>${money(open)}</b><span>Em aberto</span></div>
     </div>
+    ${waiting.length?`<button class="item alert" onclick="go('financeiro')"><div class="avatar">🧾</div>
+      <div class="grow"><h3>${waiting.length} comprovante${waiting.length>1?'s':''} aguardando aprovação</h3>
+      <small>Toque para ver e aprovar ou recusar</small></div><span>›</span></button>`:''}
+    ${late.length?`<button class="item alert" onclick="finFilter='atrasadas';go('financeiro')"><div class="avatar">⏰</div>
+      <div class="grow"><h3>${late.length} cobrança${late.length>1?'s atrasadas':' atrasada'}</h3>
+      <small>${money(late.reduce((sum,c)=>sum+c.value,0))} em atraso · toque para cobrar</small></div><span>›</span></button>`:''}
+    ${!u.pixKey?`<button class="item alert" onclick="go('financeiro')"><div class="avatar">◆</div>
+      <div class="grow"><h3>Cadastre sua chave Pix</h3><small>Sem ela o aluno não consegue pagar pelo app</small></div><span>›</span></button>`:''}
     <h2>Alunos</h2>
-    ${alunos.map(a=>`<button class="item" onclick="go('alunos')"><div class="avatar">${esc(a.name[0])}</div>
-      <div class="grow"><h3>${esc(a.name)}</h3><small>${esc(a.goal||'Sem objetivo definido')}</small></div><span>›</span></button>`).join('')||'<div class="card empty">Nenhum aluno ainda.<br>Convide pelo botão abaixo.</div>'}
-    <button class="btn lime" onclick="invite()">＋ Convidar aluno por link</button>
+    ${alunos.map(a=>{const oc=openCharges(a.id);const isLate=oc.some(c=>c.due<today()&&c.status!=='aguardando');
+      return `<button class="item" onclick="openAluno('${a.id}')"><div class="avatar">${esc(a.name[0])}</div>
+      <div class="grow"><h3>${esc(a.name)}</h3><small>${esc(a.goal||'Sem objetivo definido')}</small>
+      ${a.blocked?'<span class="tag late">Bloqueado</span>':isLate?'<span class="tag late">Mensalidade atrasada</span>':'<span class="tag ok">Ativo</span>'}</div><span>›</span></button>`}).join('')
+      ||'<div class="card empty">Nenhum aluno ainda.<br>Cadastre ou convide pelo botão abaixo.</div>'}
+    <button class="btn lime" onclick="alunoFormOpen=true;go('alunos')">＋ Cadastrar aluno</button>
+    <button class="btn ghost mt" onclick="invite()">Convidar aluno por link</button>
     <div class="row mt"><button class="btn ghost" onclick="newWorkout()">Montar treino</button>
-    <button class="btn ghost" onclick="go('financeiro')">Financeiro</button></div>`;
+    <button class="btn ghost" onclick="go('financeiro')">Financeiro</button></div>
+    <button class="btn ghost mt" onclick="go('musica')">🎧 Música para treino</button>`;
   }
   const ws=DB.workouts.filter(w=>w.alunoId===u.id);
   const hist=DB.history.filter(h=>h.alunoId===u.id);
   const last=hist[hist.length-1];
+  const due=openCharges(u.id).filter(c=>c.status!=='aguardando'&&daysUntil(c.due)<=7);
+  const waiting=openCharges(u.id).filter(c=>c.status==='aguardando');
   return `${header(u,greet()+', '+esc(u.name.split(' ')[0])+'!','Pronto para o treino de hoje?')}
+  ${due.map(c=>`<button class="item alert" onclick="go('financeiro')"><div class="avatar">$</div>
+    <div class="grow"><h3>${esc(c.desc)} · ${money(c.value)}</h3><small>${chargeInfo(c).label} · vence ${fmtDate(c.due)} · toque para pagar no Pix</small></div><span>›</span></button>`).join('')}
+  ${waiting.map(c=>`<div class="item"><div class="avatar">🧾</div>
+    <div class="grow"><h3>Comprovante enviado</h3><small>${esc(c.desc)} aguardando aprovação do personal</small></div>${chargeTag(c)}</div>`).join('')}
   ${freqWeek(hist)}
   ${ws[0]?`<div class="hero"><span class="pill">Treino de hoje</span>
     <h1 class="mt">${esc(ws[0].name)}</h1><p class="sub">${ws[0].items.length} exercícios · cerca de 50 min</p>
@@ -227,15 +443,24 @@ function vTreinos(u){
     <div class="grow"><h3>${esc(w.name)}</h3><small>${u.role==='personal'?esc(a?.name||'')+' · ':''}${w.items.length} exercícios</small>
     <small>${w.items.map(i=>`${esc(exById(i.exId).name)} ${i.sets}×${esc(i.reps)}`).join('<br>')}</small></div>
     ${u.role==='aluno'?`<button class="btn small lime" onclick="startExec('${w.id}')">INICIAR</button>`
-      :`<button class="icon-btn" title="Excluir" onclick="delWorkout('${w.id}')">🗑</button>`}</div>`}).join('')
+      :`<div class="actions"><button class="btn small ghost" onclick="editWorkout('${w.id}')">Editar</button>
+        <button class="icon-btn" title="Excluir" onclick="delWorkout('${w.id}')">🗑</button></div>`}</div>`}).join('')
     ||'<div class="card empty">Nenhuma ficha ainda.</div>'}
   ${u.role==='personal'?`<button class="fab" onclick="newWorkout()" aria-label="Novo treino">＋</button>`:''}`;
 }
-window.delWorkout=id=>{if(confirm('Excluir esta ficha?')){DB.workouts=DB.workouts.filter(w=>w.id!==id);save();render();toast('Ficha excluída')}};
-window.newWorkout=()=>{builder={name:'',alunoId:myAlunos()[0]?.id||'',items:[]};view='montar';render()};
+window.delWorkout=id=>{
+  const w=DB.workouts.find(x=>x.id===id);
+  if(!w||w.personalId!==session)return;
+  if(confirm('Excluir a ficha "'+w.name+'"?')){DB.workouts=DB.workouts.filter(x=>x.id!==id);save();render();toast('Ficha excluída')}};
+window.newWorkout=alunoId=>{builder={id:null,name:'',alunoId:alunoId||myAlunos()[0]?.id||'',items:[]};view='montar';render()};
+window.editWorkout=id=>{
+  const w=DB.workouts.find(x=>x.id===id);
+  if(!w||w.personalId!==session)return;
+  builder={id:w.id,name:w.name,alunoId:w.alunoId,items:JSON.parse(JSON.stringify(w.items))};
+  view='montar';render();window.scrollTo(0,0)};
 function vMontar(u){
   const alunos=myAlunos();if(!builder.alunoId&&alunos[0])builder.alunoId=alunos[0].id;
-  return `${header(u,'Montar treino','Escolha o aluno e adicione exercícios da biblioteca.')}
+  return `${header(u,builder.id?'Editar treino':'Montar treino','Escolha o aluno e adicione exercícios da biblioteca.')}
   <div class="card">
     <label>Nome da ficha</label><input id="b-name" placeholder="Ex.: Treino A · Peito" value="${esc(builder.name)}" oninput="builder.name=this.value">
     <label>Aluno</label><select id="b-aluno" onchange="builder.alunoId=this.value">
@@ -252,13 +477,20 @@ function vMontar(u){
     </div></div>`).join('')
     ||'<div class="card empty">Nenhum exercício ainda.<br>Toque em “Adicionar” abaixo.</div>'}
   <button class="btn ghost" onclick="go('exercicios')">＋ Adicionar exercício</button>
-  <button class="btn lime mt" onclick="saveWorkout()">Salvar ficha</button>`;
+  <button class="btn lime mt" onclick="saveWorkout()">${builder.id?'Salvar alterações':'Salvar ficha'}</button>`;
 }
 window.saveWorkout=()=>{const n=$('#b-name'),a=$('#b-aluno');if(n)builder.name=n.value;if(a)builder.alunoId=a.value;
   if(!builder.alunoId){toast('Convide um aluno primeiro');return}
   if(!builder.items.length){toast('Adicione pelo menos um exercício');return}
+  if(!myAlunos().some(a=>a.id===builder.alunoId)){toast('Escolha um aluno seu');return}
+  if(builder.id){
+    const w=DB.workouts.find(x=>x.id===builder.id&&x.personalId===session);
+    if(!w){toast('Ficha não encontrada');return}
+    w.name=builder.name.trim()||'Treino sem nome';w.alunoId=builder.alunoId;w.items=builder.items;
+    save();view='treinos';render();toast('Ficha atualizada ✓');return;
+  }
   DB.workouts.unshift({id:uid(),name:builder.name.trim()||'Treino sem nome',alunoId:builder.alunoId,personalId:session,items:builder.items});
-  save();view='treinos';render();toast('Ficha salva e enviada ao aluno ✓');
+  save();view='treinos';render();toast('Ficha salva para o aluno ✓');
 };
 
 /* ---------- Biblioteca ---------- */
@@ -293,7 +525,9 @@ window.addCustom=()=>{
 
 /* ---------- Execução ---------- */
 window.startExec=id=>{
-  const w=DB.workouts.find(x=>x.id===id);if(!w)return;
+  const u=me(),w=DB.workouts.find(x=>x.id===id);
+  if(!w||!u||u.role!=='aluno'||w.alunoId!==u.id)return;
+  if(u.blocked){view='bloqueado';render();toast('Acesso bloqueado pelo personal');return}
   exec={workout:w,started:Date.now(),done:{},loads:{}};
   w.items.forEach((i,ii)=>{exec.loads[ii]=i.load});
   view='executar';render();
@@ -306,6 +540,7 @@ function vExecutar(u){
   return `${header(u,esc(w.name),'Marque cada série e ajuste a carga.')}
   <div class="start-bar"><div class="row" style="align-items:center"><div><small style="opacity:.8;font-weight:800">TEMPO DE TREINO</small><div class="elapsed" id="elapsed">0m 00s</div></div>
   <span class="pill" style="flex:0">● Em andamento</span></div></div>
+  <button class="btn ghost mb" onclick="go('musica')">🎧 Música para treino</button>
   <div class="card"><div class="row" style="align-items:center"><b>${done} de ${total} séries</b><span class="pill" style="flex:0">${Math.round(done/total*100)}%</span></div>
   <div class="progress mt"><i style="width:${done/total*100}%"></i></div></div>
   ${w.items.map((i,ii)=>`<div class="card"><div style="display:flex;gap:13px;align-items:center">${exThumb(exById(i.exId))}
@@ -353,12 +588,19 @@ function chart(points,label){
     <text x="20" y="126" font-size="12" fill="#6b7d76">${fmtDate(points[0].d)}</text>
     <text x="270" y="126" font-size="12" fill="#6b7d76">${fmtDate(points[points.length-1].d)}</text></svg>`;
 }
+function alunoPicker(u){
+  if(u.role!=='personal')return '';
+  const alunos=myAlunos();
+  if(!alunos.some(a=>a.id===selectedAlunoId))selectedAlunoId=alunos[0]?.id||'';
+  return `<label>Aluno</label><select onchange="selectedAlunoId=this.value;render()">
+    ${alunos.map(a=>`<option value="${a.id}" ${selectedAlunoId===a.id?'selected':''}>${esc(a.name)}</option>`).join('')}</select>`;
+}
 function vProgresso(u){
-  const alunoId=u.role==='aluno'?u.id:(myAlunos()[0]?.id||'');
+  const alunoId=u.role==='aluno'?u.id:(myAlunos().some(a=>a.id===selectedAlunoId)?selectedAlunoId:(myAlunos()[0]?.id||''));
   const hist=DB.history.filter(h=>h.alunoId===alunoId);
   const meas=DB.measures.filter(m=>m.alunoId===alunoId);
   const lastM=meas[meas.length-1];
-  return `${header(u,'Progresso',u.role==='personal'?'Evolução do primeiro aluno (demonstração).':'Sua evolução, treino a treino.')}
+  return `${header(u,'Progresso',u.role==='personal'?'Evolução dos seus alunos.':'Sua evolução, treino a treino.')}${alunoPicker(u)}
   <div class="grid2">
     <div class="stat"><b>${hist.length}</b><span>Treinos feitos</span></div>
     <div class="stat"><b>${lastM?lastM.weight+' kg':'—'}</b><span>Peso atual</span></div>
@@ -372,9 +614,9 @@ function vProgresso(u){
   <button class="btn ghost" onclick="go('medidas')">＋ Registrar medidas</button>`;
 }
 function vMedidas(u){
-  const alunoId=u.role==='aluno'?u.id:(myAlunos()[0]?.id||'');
+  const alunoId=u.role==='aluno'?u.id:(myAlunos().some(a=>a.id===selectedAlunoId)?selectedAlunoId:(myAlunos()[0]?.id||''));
   const meas=DB.measures.filter(m=>m.alunoId===alunoId);
-  return `${header(u,'Avaliação e medidas','Peso, cintura e braço ao longo do tempo.')}
+  return `${header(u,'Avaliação e medidas','Peso, cintura e braço ao longo do tempo.')}${alunoPicker(u)}
   <div class="card"><h3>Nova medida</h3>
     <div class="row"><div><label>Peso (kg)</label><input id="md-weight" type="number" step="0.1" placeholder="86,0"></div>
     <div><label>Cintura (cm)</label><input id="md-waist" type="number" step="0.5" placeholder="99"></div>
@@ -385,6 +627,9 @@ function vMedidas(u){
     ||'<div class="card empty">Sem medidas ainda.</div>'}`;
 }
 window.saveMeasure=alunoId=>{
+  const u=me();
+  if(u.role==='aluno')alunoId=u.id;
+  else if(!myAlunos().some(a=>a.id===alunoId)){toast('Escolha um aluno seu');return}
   const weight=parseFloat(($('#md-weight').value||'').replace(',','.'));
   if(!weight){toast('Informe o peso');return}
   DB.measures.push({id:uid(),alunoId,date:today(),weight,
@@ -392,71 +637,447 @@ window.saveMeasure=alunoId=>{
   save();render();toast('Medida salva ✓');
 };
 
-/* ---------- Alunos / chat / financeiro / mais ---------- */
+/* ---------- Alunos: gestão exclusiva do personal ---------- */
+function alunoStatusTag(a){
+  if(a.blocked)return '<span class="tag late">Bloqueado</span>';
+  const oc=openCharges(a.id);
+  if(oc.some(c=>c.status==='aguardando'))return '<span class="tag wait">Comprovante em análise</span>';
+  if(oc.some(c=>c.due<today()))return '<span class="tag late">Mensalidade atrasada</span>';
+  return '<span class="tag ok">Ativo</span>';
+}
+function nextDueDate(dueDay){
+  const now=new Date();let y=now.getFullYear(),m=now.getMonth();
+  const make=()=>{const last=new Date(y,m+1,0).getDate();
+    return new Date(y,m,Math.min(dueDay||10,last)).toISOString().slice(0,10)};
+  let d=make();
+  if(d<today()){m++;if(m>11){m=0;y++}d=make()}
+  return d;
+}
 function vAlunos(u){
   const alunos=myAlunos();
-  return `${header(u,'Meus alunos','Toque para conversar ou monte uma ficha.')}
-  ${alunos.map(a=>{const h=DB.history.filter(x=>x.alunoId===a.id);return `<div class="item">
+  return `${header(u,'Meus alunos','Só você cadastra, edita, cobra, bloqueia e exclui alunos.')}
+  ${alunos.map(a=>{const h=DB.history.filter(x=>x.alunoId===a.id);
+    const oc=openCharges(a.id);
+    return `<button class="item" onclick="openAluno('${a.id}')">
     <div class="avatar">${esc(a.name[0])}</div><div class="grow"><h3>${esc(a.name)}</h3>
-    <small>${esc(a.goal||'')} · ${h.length} treinos feitos</small></div>
-    <button class="btn small ghost" onclick="go('chat')">💬</button></div>`}).join('')
+    <small>${esc(a.goal||'Sem objetivo')} · ${h.length} treinos feitos${oc.length?' · '+money(oc.reduce((sum,c)=>sum+c.value,0))+' em aberto':''}</small>
+    ${alunoStatusTag(a)}</div><span>›</span></button>`}).join('')
     ||'<div class="card empty">Nenhum aluno ainda.</div>'}
-  <button class="btn lime" onclick="invite()">＋ Convidar aluno por link</button>`;
+  ${alunoFormOpen?`<div class="card"><h3>Cadastrar aluno</h3>
+    <label>Nome completo</label><input id="na-name" placeholder="Nome do aluno" autocomplete="name">
+    <label>E-mail (login do aluno)</label><input id="na-email" type="email" placeholder="aluno@email.com">
+    <div class="row"><div><label>WhatsApp</label><input id="na-whats" placeholder="(74) 99999-9999" inputmode="tel"></div>
+    <div><label>Senha inicial</label><input id="na-pass" placeholder="6+ letras"></div></div>
+    <label>Objetivo</label><input id="na-goal" placeholder="Ex.: Hipertrofia">
+    <div class="row"><div><label>Mensalidade (R$)</label><input id="na-monthly" type="number" min="0" step="0.01" placeholder="150"></div>
+    <div><label>Dia do vencimento</label><input id="na-due" type="number" min="1" max="31" value="10"></div></div>
+    <label class="checkline"><input type="checkbox" id="na-charge" checked> Criar a primeira mensalidade</label>
+    <button class="btn lime mt" onclick="createAluno()">Cadastrar aluno</button>
+    <button class="btn ghost mt" onclick="alunoFormOpen=false;render()">Cancelar</button></div>`
+  :`<button class="btn lime" onclick="alunoFormOpen=true;render()">＋ Cadastrar aluno</button>`}
+  <button class="btn ghost mt" onclick="invite()">Convidar aluno por link</button>
+  <div class="demo">Nesta versão os dados ficam <b>neste aparelho</b>. Para você e os alunos usarem em aparelhos diferentes compartilhando tudo, será preciso ligar um servidor depois.</div>`;
 }
+window.createAluno=()=>{
+  const name=$('#na-name').value.trim(),email=$('#na-email').value.trim().toLowerCase(),pass=$('#na-pass').value;
+  if(!name||!email.includes('@')||pass.length<6){toast('Preencha nome, e-mail válido e senha com 6+ letras');return}
+  if(DB.users.some(x=>x.email===email)){toast('Este e-mail já tem conta');return}
+  const monthly=parseFloat($('#na-monthly').value)||0;
+  const dueDay=Math.min(31,Math.max(1,parseInt($('#na-due').value)||10));
+  const a={id:uid(),name,email,pass,role:'aluno',personalId:session,
+    whats:$('#na-whats').value.trim(),goal:$('#na-goal').value.trim(),
+    blocked:false,monthlyValue:monthly,dueDay};
+  DB.users.push(a);
+  if($('#na-charge').checked&&monthly>0){
+    const due=nextDueDate(dueDay);
+    DB.charges.push({id:uid(),alunoId:a.id,desc:'Mensalidade '+new Date(due+'T12:00:00').toLocaleDateString('pt-BR',{month:'long'}),
+      value:monthly,due,paid:false,status:'pendente'});
+  }
+  alunoFormOpen=false;save();selectedAlunoId=a.id;view='aluno';render();
+  toast('Aluno cadastrado ✓ Passe e-mail e senha inicial para ele.');
+};
+function vAluno(u){
+  const a=myAlunos().find(x=>x.id===selectedAlunoId);
+  if(!a)return header(u,'Aluno','')+'<div class="card empty">Aluno não encontrado.</div><button class="btn ghost" onclick="go(\'alunos\')">← Meus alunos</button>';
+  const ws=DB.workouts.filter(w=>w.alunoId===a.id);
+  const hist=DB.history.filter(h=>h.alunoId===a.id);
+  const meas=DB.measures.filter(m=>m.alunoId===a.id);
+  const oc=openCharges(a.id);
+  return `${header(u,esc(a.name),esc(a.email)+(a.whats?' · '+esc(a.whats):''))}
+  <button class="btn ghost mb" onclick="go('alunos')">← Meus alunos</button>
+  <div class="card"><div class="row" style="align-items:center"><div>${alunoStatusTag(a)}
+    <p class="sub" style="margin:8px 0 0">${esc(a.goal||'Sem objetivo definido')}</p></div>
+    <div style="text-align:right"><div class="money">${a.monthlyValue?money(a.monthlyValue)+'/mês':'Sem mensalidade'}</div>
+    <small style="color:var(--muted)">vence dia ${a.dueDay||10}</small></div></div></div>
+  <div class="grid2">
+    <div class="stat"><b>${hist.length}</b><span>Treinos feitos</span></div>
+    <div class="stat"><b>${money(oc.reduce((sum,c)=>sum+c.value,0))}</b><span>Em aberto</span></div>
+  </div>
+  <div class="action-grid mt">
+    <button class="btn ghost" onclick="newWorkout('${a.id}')">🏋 Montar treino</button>
+    <button class="btn ghost" onclick="chargeAlunoId='${a.id}';go('financeiro')">$ Cobrar</button>
+    <button class="btn ghost" onclick="chatWith='${a.id}';go('chat')">💬 Mensagens</button>
+    <button class="btn ghost" onclick="selectedAlunoId='${a.id}';go('progresso')">📈 Progresso</button>
+    <button class="btn ghost" onclick="selectedAlunoId='${a.id}';go('medidas')">⚖ Avaliações</button>
+    <button class="btn ${a.blocked?'lime':'danger'}" onclick="toggleBlockAluno('${a.id}')">${a.blocked?'🔓 Desbloquear':'🔒 Bloquear uso'}</button>
+  </div>
+  <h2>Treinos do aluno</h2>
+  ${ws.map(w=>`<div class="item"><div class="avatar teal">🏋</div>
+    <div class="grow"><h3>${esc(w.name)}</h3><small>${w.items.length} exercícios</small></div>
+    <div class="actions"><button class="btn small ghost" onclick="editWorkout('${w.id}')">Editar</button>
+    <button class="icon-btn" title="Excluir" onclick="delWorkout('${w.id}')">🗑</button></div></div>`).join('')
+    ||'<div class="card empty">Nenhuma ficha ainda para este aluno.</div>'}
+  <h2>Cobranças</h2>
+  ${alunoCharges(a.id).map(c=>chargeCard(c,u)).join('')||'<div class="card empty">Nenhuma cobrança.</div>'}
+  ${meas.length?`<h2>Última avaliação</h2><div class="item"><div class="avatar">⚖</div>
+    <div class="grow"><h3>${meas[meas.length-1].weight} kg</h3>
+    <small>${fmtDate(meas[meas.length-1].date)} · cintura ${meas[meas.length-1].waist||'—'} cm · braço ${meas[meas.length-1].arm||'—'} cm</small></div></div>`:''}
+  <div class="card"><h3>Editar dados do aluno</h3>
+    <label>Nome</label><input id="ea-name" value="${esc(a.name)}">
+    <label>E-mail</label><input id="ea-email" type="email" value="${esc(a.email)}">
+    <div class="row"><div><label>WhatsApp</label><input id="ea-whats" value="${esc(a.whats||'')}"></div>
+    <div><label>Objetivo</label><input id="ea-goal" value="${esc(a.goal||'')}"></div></div>
+    <div class="row"><div><label>Mensalidade (R$)</label><input id="ea-monthly" type="number" min="0" step="0.01" value="${a.monthlyValue||''}"></div>
+    <div><label>Dia do vencimento</label><input id="ea-due" type="number" min="1" max="31" value="${a.dueDay||10}"></div></div>
+    <button class="btn lime mt" onclick="saveAluno('${a.id}')">Salvar dados</button></div>
+  <div class="card"><h3>Senha do aluno</h3>
+    <p class="sub">Redefina se o aluno esquecer. Passe a nova senha para ele.</p>
+    <label>Nova senha</label><input id="ea-pass" placeholder="6+ letras">
+    <button class="btn ghost mt" onclick="resetAlunoPass('${a.id}')">Modificar senha do aluno</button></div>
+  <button class="btn danger" onclick="deleteAluno('${a.id}')">Excluir aluno</button>`;
+}
+window.saveAluno=id=>{
+  const a=myAlunos().find(x=>x.id===id);if(!a)return;
+  const email=$('#ea-email').value.trim().toLowerCase();
+  if(!$('#ea-name').value.trim()||!email.includes('@')){toast('Nome e e-mail válido são obrigatórios');return}
+  if(DB.users.some(x=>x.id!==id&&x.email===email)){toast('Este e-mail já tem conta');return}
+  a.name=$('#ea-name').value.trim();a.email=email;a.whats=$('#ea-whats').value.trim();
+  a.goal=$('#ea-goal').value.trim();a.monthlyValue=parseFloat($('#ea-monthly').value)||0;
+  a.dueDay=Math.min(31,Math.max(1,parseInt($('#ea-due').value)||10));
+  save();render();toast('Dados do aluno salvos ✓');
+};
+window.resetAlunoPass=id=>{
+  const a=myAlunos().find(x=>x.id===id);if(!a)return;
+  const pass=$('#ea-pass').value;
+  if(pass.length<6){toast('Senha com 6+ letras');return}
+  if(!confirm('Modificar a senha de '+a.name+'?'))return;
+  a.pass=pass;notify(a.id,'Sua senha do DiFit foi redefinida pelo personal.');
+  save();render();toast('Senha modificada ✓ Passe a nova senha ao aluno.');
+};
+window.toggleBlockAluno=id=>{
+  const a=myAlunos().find(x=>x.id===id);if(!a)return;
+  const msg=a.blocked?'Desbloquear o acesso de '+a.name+'?'
+    :'Bloquear o uso de '+a.name+'? Ele só verá o aviso, as cobranças para pagar e as mensagens.';
+  if(!confirm(msg))return;
+  a.blocked=!a.blocked;
+  notify(a.id,a.blocked?'Seu acesso ao DiFit foi bloqueado pelo personal. Regularize o pagamento para voltar a treinar.'
+    :'Seu acesso ao DiFit foi desbloqueado. Bons treinos! 💪');
+  save();render();toast(a.blocked?'Aluno bloqueado 🔒':'Aluno desbloqueado 🔓');
+};
+window.deleteAluno=id=>{
+  const a=myAlunos().find(x=>x.id===id);if(!a)return;
+  if(!confirm('Excluir '+a.name+' e todos os treinos, cobranças, medidas e mensagens dele? Não tem volta.'))return;
+  DB.charges.filter(c=>c.alunoId===id&&c.receipt).forEach(c=>receiptDelete(c.receipt.id));
+  DB.users=DB.users.filter(x=>x.id!==id);
+  DB.workouts=DB.workouts.filter(w=>w.alunoId!==id);
+  DB.history=DB.history.filter(h=>h.alunoId!==id);
+  DB.measures=DB.measures.filter(m=>m.alunoId!==id);
+  DB.charges=DB.charges.filter(c=>c.alunoId!==id);
+  DB.messages=DB.messages.filter(m=>m.from!==id&&m.to!==id);
+  save();view='alunos';render();toast('Aluno excluído');
+};
+
+/* ---------- Mensagens ---------- */
 function vChat(u){
-  const other=u.role==='personal'?myAlunos()[0]:DB.users.find(x=>x.id===u.personalId);
+  if(u.role==='personal'){
+    const alunos=myAlunos();
+    if(!alunos.length)return header(u,'Mensagens','')+'<div class="card empty">Cadastre um aluno primeiro.</div>';
+    if(!alunos.some(a=>a.id===chatWith)){
+      return `${header(u,'Mensagens','Escolha o aluno para conversar.')}
+      ${alunos.map(a=>{const msgs=DB.messages.filter(m=>(m.from===u.id&&m.to===a.id)||(m.from===a.id&&m.to===u.id));
+        const last=msgs[msgs.length-1];
+        return `<button class="item" onclick="chatWith='${a.id}';render()"><div class="avatar">${esc(a.name[0])}</div>
+        <div class="grow"><h3>${esc(a.name)}</h3><small>${last?esc(last.text):'Sem mensagens ainda'}</small></div><span>›</span></button>`}).join('')}`;
+    }
+  }
+  const other=u.role==='personal'?myAlunos().find(a=>a.id===chatWith):DB.users.find(x=>x.id===u.personalId);
   if(!other)return header(u,'Mensagens','')+'<div class="card empty">Nenhum contato ainda.</div>';
   const msgs=DB.messages.filter(m=>(m.from===u.id&&m.to===other.id)||(m.from===other.id&&m.to===u.id));
   return `${header(u,'💬 '+esc(other.name),'Avisos e conversa rápida.')}
+  ${u.role==='personal'?`<button class="btn ghost mb" onclick="chatWith='';render()">← Todos os alunos</button>`:''}
   ${msgs.map(m=>`<div class="msg ${m.from===u.id?'me':''}">${esc(m.text)}
-    <small>${new Date(m.at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}</small></div>`).join('')}
+    <small>${new Date(m.at).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</small></div>`).join('')
+    ||'<div class="card empty">Nenhuma mensagem ainda.</div>'}
   <div class="chatbox"><input id="chat-in" placeholder="Escrever mensagem…" onkeydown="if(event.key==='Enter')sendMsg('${other.id}')">
   <button onclick="sendMsg('${other.id}')" aria-label="Enviar">➤</button></div>`;
 }
 window.sendMsg=to=>{
-  const t=$('#chat-in').value.trim();if(!t)return;
+  const u=me(),t=$('#chat-in').value.trim();if(!t||!u)return;
+  const ok=u.role==='personal'?myAlunos().some(a=>a.id===to):to===u.personalId;
+  if(!ok)return;
   DB.messages.push({id:uid(),from:session,to,text:t,at:Date.now()});save();render();
 };
-function vFinanceiro(u){
-  const list=u.role==='personal'
-    ?DB.charges.filter(c=>myAlunos().some(a=>a.id===c.alunoId))
-    :DB.charges.filter(c=>c.alunoId===u.id);
-  const open=list.filter(c=>!c.paid).reduce((s,c)=>s+c.value,0);
-  const tag=c=>c.paid?'<span class="tag ok">Pago</span>':(c.due<today()?'<span class="tag late">Vencido</span>':'<span class="tag wait">A vencer</span>');
-  return `${header(u,'Financeiro',u.role==='personal'?'Mensalidades dos alunos.':'Suas mensalidades.')}
-  <div class="hero"><span class="pill">${u.role==='personal'?'A receber':'Em aberto'}</span>
-    <h1 class="mt">${money(open)}</h1><p class="sub">Pagamento por Pix (demonstração)</p></div>
-  ${list.map(c=>{const a=DB.users.find(x=>x.id===c.alunoId);return `<div class="item">
-    <div class="avatar teal">$</div><div class="grow"><h3>${esc(c.desc)}</h3>
-    <small>${u.role==='personal'?esc(a?.name||'')+' · ':''}vence ${fmtDate(c.due)}</small></div>
-    <div style="text-align:right"><div class="money">${money(c.value)}</div>${tag(c)}
-    ${!c.paid?`<br><button class="link mt" onclick="payCharge('${c.id}')">${u.role==='personal'?'Marcar pago':'Pagar Pix'}</button>`:''}</div></div>`}).join('')
-    ||'<div class="card empty">Nenhuma cobrança.</div>'}
-  ${u.role==='personal'?`<div class="card"><h3>Nova cobrança</h3>
-    <label>Aluno</label><select id="fc-aluno">${myAlunos().map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select>
-    <div class="row"><div><label>Valor (R$)</label><input id="fc-value" type="number" placeholder="150"></div>
-    <div><label>Vencimento</label><input id="fc-due" type="date"></div></div>
-    <button class="btn lime mt" onclick="addCharge()">Criar cobrança</button></div>`:''}`;
+
+/* ---------- Financeiro, Pix e comprovantes ---------- */
+function chargeCard(c,u){
+  const a=userById(c.alunoId);
+  const info=chargeInfo(c);
+  const personal=u.role==='personal';
+  return `<div class="item charge"><div class="avatar teal">$</div>
+    <div class="grow"><h3>${esc(c.desc)}</h3>
+    <small>${personal?esc(a?.name||'')+' · ':''}vence ${fmtDate(c.due)}${c.status==='pago'&&c.paidAt?' · pago em '+fmtDT(c.paidAt):''}</small>
+    ${c.status==='aguardando'&&c.receipt?`<small>🧾 Comprovante enviado em ${fmtDT(c.receipt.at)} (${esc(c.receipt.name)})</small>`:''}
+    ${c.status==='recusado'?`<small>Motivo: ${esc(c.rejectReason||'não informado')}</small>`:''}
+    <div class="charge-actions">
+    ${!personal&&c.status!=='pago'?`<button class="btn small lime" onclick="payChargeId='${c.id}';render()">${c.status==='aguardando'?'Ver Pix / trocar comprovante':'Pagar com Pix'}</button>`:''}
+    ${c.receipt?`<button class="btn small ghost" onclick="viewReceipt('${c.id}')">Ver comprovante</button>`:''}
+    ${personal&&c.status==='aguardando'?`<button class="btn small lime" onclick="approveCharge('${c.id}')">✓ Aprovar pagamento</button>
+      <button class="btn small ghost" onclick="rejectCharge('${c.id}')">Recusar</button>`:''}
+    ${personal&&c.status!=='pago'&&c.status!=='aguardando'?`<button class="btn small ghost" onclick="markPaid('${c.id}')">Marcar pago</button>
+      <button class="btn small ghost" onclick="remindCharge('${c.id}')">Cobrar aluno</button>`:''}
+    ${personal?`<button class="btn small ghost" onclick="editCharge('${c.id}')">Editar</button>
+      <button class="icon-btn" title="Excluir cobrança" onclick="deleteCharge('${c.id}')">🗑</button>`:''}
+    </div></div>
+    <div style="text-align:right;flex:0"><div class="money">${money(c.value)}</div>${chargeTag(c)}</div></div>`;
 }
-window.payCharge=id=>{const c=DB.charges.find(x=>x.id===id);if(c){c.paid=true;save();render();toast('Pagamento registrado ✓')}};
-window.addCharge=()=>{
-  const value=parseFloat($('#fc-value').value),due=$('#fc-due').value;
-  if(!value||!due){toast('Informe valor e vencimento');return}
-  DB.charges.push({id:uid(),alunoId:$('#fc-aluno').value,desc:'Mensalidade',value,due,paid:false});
-  save();render();toast('Cobrança criada ✓');
+function vFinanceiro(u){
+  if(u.role==='personal'){
+    const alunos=myAlunos();
+    const all=DB.charges.filter(c=>alunos.some(a=>a.id===c.alunoId));
+    const open=all.filter(c=>c.status!=='pago');
+    const waiting=all.filter(c=>c.status==='aguardando');
+    const filters=[['todas','Todas'],['pendentes','Pendentes'],['aguardando','Comprovantes'],
+      ['atrasadas','Atrasadas'],['pagas','Pagas']];
+    const list=all.filter(c=>{
+      if(finFilter==='pendentes')return ['pendente','recusado'].includes(c.status);
+      if(finFilter==='aguardando')return c.status==='aguardando';
+      if(finFilter==='atrasadas')return c.status!=='pago'&&c.status!=='aguardando'&&c.due<today();
+      if(finFilter==='pagas')return c.status==='pago';
+      return true;
+    }).sort((a,b)=>a.due<b.due?-1:1);
+    const editing=DB.charges.find(c=>c.id===editingChargeId);
+    return `${header(u,'Financeiro','Você cobra, o aluno paga no Pix e envia o comprovante, você aprova.')}
+    <div class="hero"><span class="pill">Em aberto</span>
+      <h1 class="mt">${money(open.reduce((sum,c)=>sum+c.value,0))}</h1>
+      <p class="sub">${waiting.length} comprovante${waiting.length===1?'':'s'} aguardando aprovação</p></div>
+    <div class="card"><h3>◆ Minha chave Pix</h3>
+      <label>Chave Pix (CPF, CNPJ, e-mail, celular ou aleatória)</label>
+      <input id="pix-key" value="${esc(u.pixKey||'')}" placeholder="Sua chave Pix">
+      <div class="row"><div><label>Nome do recebedor</label><input id="pix-name" value="${esc(u.pixName||u.name)}"></div>
+      <div><label>Cidade</label><input id="pix-city" value="${esc(u.pixCity||'')}" placeholder="Sua cidade"></div></div>
+      <button class="btn lime mt" onclick="savePix()">Salvar chave Pix</button>
+      <p class="sub" style="margin:10px 0 0">O aluno paga no banco dele e envia o comprovante aqui. Não há confirmação automática do banco: quem baixa a cobrança é você, ao aprovar.</p></div>
+    <div class="chips">${filters.map(([k,l])=>`<button class="chip ${finFilter===k?'on':''}" onclick="finFilter='${k}';render()">${l}</button>`).join('')}</div>
+    ${list.map(c=>chargeCard(c,u)).join('')||'<div class="card empty">Nenhuma cobrança aqui.</div>'}
+    <div class="card"><h3>${editing?'Editar cobrança':'Nova cobrança'}</h3>
+      <label>Aluno</label><select id="fc-aluno">${alunos.map(a=>`<option value="${a.id}" ${(editing?editing.alunoId:chargeAlunoId)===a.id?'selected':''}>${esc(a.name)}</option>`).join('')}</select>
+      <label>Descrição</label><input id="fc-desc" placeholder="Ex.: Mensalidade fevereiro" value="${esc(editing?.desc||'')}">
+      <div class="row"><div><label>Valor (R$)</label><input id="fc-value" type="number" min="0" step="0.01" placeholder="150" value="${editing?.value||''}"></div>
+      <div><label>Vencimento</label><input id="fc-due" type="date" value="${editing?.due||''}"></div></div>
+      <button class="btn lime mt" onclick="saveCharge()">${editing?'Salvar cobrança':'Criar cobrança'}</button>
+      ${editing?`<button class="btn ghost mt" onclick="editingChargeId='';render()">Cancelar edição</button>`:''}
+      <button class="btn ghost mt" onclick="generateMonthly()">Gerar mensalidades do mês de todos</button></div>`;
+  }
+  const list=alunoCharges(u.id);
+  const open=list.filter(c=>c.status!=='pago');
+  const personal=userById(u.personalId);
+  return `${header(u,'Financeiro','Pague no Pix e envie o comprovante para o personal aprovar.')}
+  <div class="hero"><span class="pill">Em aberto</span>
+    <h1 class="mt">${money(open.reduce((sum,c)=>sum+c.value,0))}</h1>
+    <p class="sub">${personal&&personal.pixKey?'Chave Pix do personal cadastrada ✓':'O personal ainda não cadastrou a chave Pix.'}</p></div>
+  <h2>Minhas cobranças</h2>
+  ${list.map(c=>chargeCard(c,u)).join('')||'<div class="card empty">Nenhuma cobrança.</div>'}
+  <h2>Histórico de pagamentos</h2>
+  ${list.filter(c=>c.status==='pago').map(c=>chargeCard(c,u)).join('')||'<div class="card empty">Nenhum pagamento aprovado ainda.</div>'}
+  <div class="demo">O comprovante fica guardado <b>neste aparelho</b> nesta versão. Para o personal ver no aparelho dele, será preciso o servidor depois.</div>`;
+}
+window.savePix=()=>{
+  const u=me();if(!u||u.role!=='personal')return;
+  u.pixKey=$('#pix-key').value.trim();u.pixName=$('#pix-name').value.trim()||u.name;
+  u.pixCity=$('#pix-city').value.trim();save();render();
+  toast(u.pixKey?'Chave Pix salva ✓':'Chave Pix apagada');
 };
+window.saveCharge=()=>{
+  const alunoId=$('#fc-aluno').value,value=parseFloat($('#fc-value').value),due=$('#fc-due').value;
+  const desc=$('#fc-desc').value.trim()||'Mensalidade';
+  if(!myAlunos().some(a=>a.id===alunoId)){toast('Cadastre um aluno primeiro');return}
+  if(!value||value<=0||!due){toast('Informe valor e vencimento');return}
+  if(editingChargeId){
+    const c=DB.charges.find(x=>x.id===editingChargeId);
+    if(c){c.alunoId=alunoId;c.desc=desc;c.value=value;c.due=due}
+    editingChargeId='';save();render();toast('Cobrança atualizada ✓');return;
+  }
+  DB.charges.push({id:uid(),alunoId,desc,value,due,paid:false,status:'pendente'});
+  notify(alunoId,'Nova cobrança no DiFit: '+desc+' de '+money(value)+', vence '+fmtDate(due)+'. Pague no Pix pelo Financeiro e envie o comprovante.');
+  chargeAlunoId='';save();render();toast('Cobrança criada e aluno avisado ✓');
+};
+window.editCharge=id=>{editingChargeId=id;view='financeiro';render();window.scrollTo(0,document.body.scrollHeight)};
+window.deleteCharge=id=>{
+  const c=DB.charges.find(x=>x.id===id);if(!c)return;
+  if(!confirm('Excluir a cobrança "'+c.desc+'" de '+money(c.value)+'?'))return;
+  if(c.receipt)receiptDelete(c.receipt.id);
+  DB.charges=DB.charges.filter(x=>x.id!==id);save();render();toast('Cobrança excluída');
+};
+window.generateMonthly=()=>{
+  const now=new Date();
+  const monthName=now.toLocaleDateString('pt-BR',{month:'long'});
+  let made=0;
+  myAlunos().forEach(a=>{
+    if(!a.monthlyValue)return;
+    const due=nextDueDate(a.dueDay||10);
+    const desc='Mensalidade '+monthName;
+    if(DB.charges.some(c=>c.alunoId===a.id&&c.desc.toLowerCase()===desc.toLowerCase()))return;
+    DB.charges.push({id:uid(),alunoId:a.id,desc,value:a.monthlyValue,due,paid:false,status:'pendente'});
+    notify(a.id,'Mensalidade de '+monthName+': '+money(a.monthlyValue)+', vence '+fmtDate(due)+'.');
+    made++;
+  });
+  save();render();toast(made?made+' mensalidade(s) gerada(s) ✓':'Nada novo: mensalidades já geradas ou sem valor definido');
+};
+window.remindCharge=id=>{
+  const c=DB.charges.find(x=>x.id===id);if(!c)return;
+  const a=userById(c.alunoId);
+  const text='Olá, '+a.name.split(' ')[0]+'! Passando para lembrar: '+c.desc+' de '+money(c.value)+
+    ' vence '+fmtDate(c.due)+'. Você pode pagar no Pix pelo DiFit (Financeiro) e enviar o comprovante por lá. Obrigado!';
+  notify(a.id,text);save();render();toast('Cobrança enviada nas mensagens ✓');
+  const digits=(a.whats||'').replace(/\D/g,'');
+  if(digits&&confirm('Também abrir o WhatsApp do aluno com a cobrança pronta?')){
+    window.open('https://wa.me/'+(digits.startsWith('55')?digits:'55'+digits)+'?text='+encodeURIComponent(text),'_blank');
+  }
+};
+window.markPaid=id=>{
+  const c=DB.charges.find(x=>x.id===id);if(!c)return;
+  if(!confirm('Marcar "'+c.desc+'" como paga (recebido fora do app)?'))return;
+  c.status='pago';c.paid=true;c.method='manual';c.paidAt=Date.now();
+  notify(c.alunoId,'Pagamento confirmado: '+c.desc+' de '+money(c.value)+'. Obrigado! 💪');
+  maybeUnblock(c.alunoId);save();render();toast('Pagamento baixado ✓');
+};
+function maybeUnblock(alunoId){
+  const a=userById(alunoId);
+  if(a&&a.blocked&&!openCharges(alunoId).some(c=>c.due<today()&&c.status!=='aguardando')){
+    a.blocked=false;
+    notify(alunoId,'Pagamento aprovado e acesso desbloqueado. Bons treinos! 💪');
+    return true;
+  }
+  return false;
+}
+window.approveCharge=id=>{
+  const c=DB.charges.find(x=>x.id===id);if(!c)return;
+  c.status='pago';c.paid=true;c.method='pix';c.paidAt=Date.now();c.approvedAt=Date.now();
+  notify(c.alunoId,'Comprovante aprovado: '+c.desc+' de '+money(c.value)+' paga. Obrigado! 💪');
+  const unblocked=maybeUnblock(c.alunoId);
+  save();render();toast(unblocked?'Pagamento aprovado e aluno desbloqueado 🔓':'Pagamento aprovado ✓');
+};
+window.rejectCharge=id=>{
+  const c=DB.charges.find(x=>x.id===id);if(!c)return;
+  const reason=prompt('Por que o comprovante foi recusado? O aluno verá este motivo.','Valor ou comprovante não confere');
+  if(reason===null)return;
+  c.status='recusado';c.paid=false;c.rejectReason=reason.trim()||'Não informado';
+  notify(c.alunoId,'Seu comprovante de '+c.desc+' foi recusado: '+c.rejectReason+'. Envie um novo comprovante pelo Financeiro.');
+  save();render();toast('Comprovante recusado; aluno avisado');
+};
+window.viewReceipt=async id=>{
+  const c=DB.charges.find(x=>x.id===id);
+  if(!c||!c.receipt){toast('Sem comprovante nesta cobrança');return}
+  const blob=await receiptGet(c.receipt.id);
+  if(!blob){toast('Comprovante não está neste aparelho (versão local)');return}
+  const url=URL.createObjectURL(blob);
+  let m=document.querySelector('#receipt-modal');if(m)m.remove();
+  m=document.createElement('div');m.id='receipt-modal';m.className='gif-modal';
+  const isImg=(c.receipt.type||'').startsWith('image/');
+  m.innerHTML=`<div class="gif-card receipt-card">
+    <button class="gif-close" onclick="document.querySelector('#receipt-modal').remove()" aria-label="Fechar">×</button>
+    <h3>Comprovante</h3><small>${esc(c.desc)} · ${money(c.value)} · enviado ${fmtDT(c.receipt.at)}</small>
+    ${isImg?`<img class="receipt-img" src="${url}" alt="Comprovante de pagamento">`
+      :`<iframe class="receipt-pdf" src="${url}" title="Comprovante em PDF"></iframe>`}
+    <a class="btn ghost mt" href="${url}" download="${esc(c.receipt.name)}">Baixar comprovante</a></div>`;
+  m.addEventListener('click',ev=>{if(ev.target===m)m.remove()});
+  document.body.appendChild(m);
+};
+function payModal(u){
+  if(!payChargeId||u.role!=='aluno')return '';
+  const c=DB.charges.find(x=>x.id===payChargeId&&x.alunoId===u.id);
+  if(!c)return '';
+  const personal=userById(u.personalId);
+  const payload=personal&&personal.pixKey?pixPayload(personal,c):'';
+  return `<div class="gif-modal" onclick="if(event.target===this){payChargeId='';render()}">
+  <div class="gif-card receipt-card pay-card">
+    <button class="gif-close" onclick="payChargeId='';render()" aria-label="Fechar">×</button>
+    <span class="pill">◆ Pix</span>
+    <h3>${esc(c.desc)}</h3>
+    <div class="pay-value">${money(c.value)}</div>
+    <small>Vence ${fmtDate(c.due)} · ${chargeInfo(c).label}</small>
+    ${personal&&personal.pixKey?`
+    <label>Chave Pix do personal (${esc(personal.pixName||personal.name)})</label>
+    <div class="copyrow"><input readonly value="${esc(personal.pixKey)}">
+      <button class="btn small lime" onclick="copyText('${esc(personal.pixKey).replace(/'/g,"\\'")}','Chave Pix copiada ✓')">Copiar</button></div>
+    <label>Pix copia-e-cola (já com o valor)</label>
+    <textarea readonly rows="3" id="pix-payload">${esc(payload)}</textarea>
+    <button class="btn ghost mt" onclick="copyText(document.querySelector('#pix-payload').value,'Pix copia-e-cola copiado ✓')">Copiar Pix copia-e-cola</button>
+    <p class="sub" style="margin:12px 0 0">1. Pague no aplicativo do seu banco.<br>2. Volte aqui e envie o comprovante.<br>3. O personal aprova e baixa a cobrança.</p>
+    <label>Comprovante (imagem ou PDF)</label>
+    <input type="file" accept="image/*,application/pdf" onchange="sendReceipt(this,'${c.id}')">
+    ${c.receipt?`<button class="btn ghost mt" onclick="viewReceipt('${c.id}')">Ver comprovante já enviado</button>`:''}
+    <div class="demo">O comprovante fica guardado <b>neste aparelho</b> nesta versão, até o servidor ligar personal e alunos.</div>`
+    :`<div class="demo">O personal ainda não cadastrou a chave Pix. Fale com ele nas mensagens.</div>
+      <button class="btn ghost mt" onclick="payChargeId='';go('chat')">💬 Falar com o personal</button>`}
+  </div></div>`;
+}
+window.sendReceipt=async(input,chargeId)=>{
+  const file=input.files&&input.files[0];if(!file)return;
+  const u=me(),c=DB.charges.find(x=>x.id===chargeId&&x.alunoId===u.id);
+  if(!c)return;
+  if(!/^(image\/|application\/pdf)/.test(file.type)){toast('Envie uma imagem ou PDF do comprovante');return}
+  if(file.size>8*1024*1024){toast('Arquivo muito grande (máximo 8 MB)');return}
+  const receiptId='rc-'+uid();
+  const ok=await receiptPut(receiptId,file);
+  if(!ok){toast('Não consegui guardar o comprovante neste aparelho');return}
+  if(c.receipt)receiptDelete(c.receipt.id);
+  c.receipt={id:receiptId,name:file.name,type:file.type,size:file.size,at:Date.now()};
+  c.status='aguardando';c.paid=false;c.rejectReason='';
+  notify(u.personalId,'Enviei o comprovante de '+c.desc+' ('+money(c.value)+'). Pode aprovar no Financeiro?');
+  payChargeId='';save();view='financeiro';render();
+  toast('Comprovante enviado ✓ Aguardando aprovação do personal');
+};
+
+/* ---------- Aluno bloqueado ---------- */
+function vBloqueado(u){
+  const open=openCharges(u.id);
+  return `${header(u,'🔒 Acesso bloqueado','Seu personal bloqueou o uso do DiFit. Regularize abaixo para voltar a treinar.')}
+  <div class="hero blocked-hero"><span class="pill">Bloqueado pelo personal</span>
+    <h1 class="mt">Treinos pausados</h1>
+    <p class="sub">Você ainda pode ver suas cobranças, pagar no Pix, enviar o comprovante e falar com o personal.</p></div>
+  <h2>Cobranças em aberto</h2>
+  ${open.map(c=>chargeCard(c,u)).join('')||'<div class="card empty">Nenhuma cobrança em aberto. Fale com o personal para desbloquear.</div>'}
+  <button class="btn ghost mt" onclick="go('chat')">💬 Falar com o personal</button>
+  <button class="btn ghost mt" onclick="go('financeiro')">Ver financeiro completo</button>
+  <button class="btn danger mt" onclick="logout()">Sair da conta</button>`;
+}
+
 function vMais(u){
   return `${header(u,esc(u.name),esc(u.email))}
-  ${u.role==='personal'?`<button class="item" onclick="go('alunos')"><div class="avatar">👥</div><div class="grow"><h3>Meus alunos</h3><small>Convidar e acompanhar</small></div><span>›</span></button>`:''}
+  ${u.role==='personal'?`<button class="item" onclick="go('alunos')"><div class="avatar">👥</div><div class="grow"><h3>Meus alunos</h3><small>Cadastrar, editar, bloquear e excluir</small></div><span>›</span></button>
+  <button class="item" onclick="go('financeiro')"><div class="avatar">◆</div><div class="grow"><h3>Minha chave Pix</h3><small>${u.pixKey?esc(u.pixKey):'Ainda não cadastrada'}</small></div><span>›</span></button>`:''}
   <button class="item" onclick="go('medidas')"><div class="avatar">⚖</div><div class="grow"><h3>Avaliação e medidas</h3><small>Peso, cintura e braço</small></div><span>›</span></button>
   <button class="item" onclick="go('chat')"><div class="avatar teal">💬</div><div class="grow"><h3>Mensagens</h3><small>${u.role==='personal'?'Falar com aluno':'Falar com seu personal'}</small></div><span>›</span></button>
   <button class="item" onclick="go('financeiro')"><div class="avatar teal">$</div><div class="grow"><h3>Financeiro</h3><small>Mensalidades e Pix</small></div><span>›</span></button>
+  <button class="item" onclick="go('musica')"><div class="avatar teal">🎧</div><div class="grow"><h3>Música para treino</h3><small>Rádio de academia, escolha o estilo</small></div><span>›</span></button>
   <button class="item" onclick="installApp()"><div class="avatar">⬇</div><div class="grow"><h3>Instalar o DiFit</h3><small>Adicionar à tela inicial</small></div><span>›</span></button>
-  <div class="demo">Versão de demonstração: os dados ficam neste aparelho. Na versão final, contas e treinos ficam salvos na nuvem, com senha protegida.</div>
+  <div class="card"><h3>Minha senha</h3>
+    <label>Senha atual</label><input id="my-pass-now" type="password">
+    <label>Nova senha</label><input id="my-pass-new" type="password" placeholder="6+ letras">
+    <button class="btn ghost mt" onclick="changeMyPass()">Trocar minha senha</button></div>
+  <div class="demo">Os dados ficam <b>neste aparelho</b> nesta versão (sem servidor). Para personal e alunos compartilharem em aparelhos diferentes, será preciso ligar um backend depois.</div>
   <button class="item" onclick="toggleTheme()"><div class="avatar">${theme==='dark'?'☀':'☾'}</div><div class="grow"><h3>Tema ${theme==='dark'?'claro':'escuro'}</h3><small>Liquid glass nos dois</small></div><span>›</span></button>
   <div class="demo">Animações dos exercícios: Exercise data by <a href="https://repdb.co" rel="nofollow" target="_blank" style="color:var(--accent);font-weight:600">RepDB (repdb.co)</a></div>
   <button class="btn danger mt" onclick="logout()">Sair da conta</button>`;
 }
+window.changeMyPass=()=>{
+  const u=me();
+  if($('#my-pass-now').value!==u.pass){toast('Senha atual incorreta');return}
+  const pass=$('#my-pass-new').value;
+  if(pass.length<6){toast('Nova senha com 6+ letras');return}
+  u.pass=pass;save();render();toast('Senha trocada ✓');
+};
 let installPrompt=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e});
 window.installApp=async()=>{
