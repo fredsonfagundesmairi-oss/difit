@@ -591,3 +591,20 @@ background:var(--accent);opacity:0;animation:confetti-fall 1.9s ease-in forwards
 .btn,.menu-tile,.item,.chip,.dia-chip span{transition:transform .15s ease,filter .15s ease,background .2s ease}
 .btn:active,.menu-tile:active,.item:active{transform:scale(.975)}
 @media(prefers-reduced-motion:reduce){.confetti i,.celebra-emoji,.screen .card,.screen .item{animation:none}}
+
+/* ===== entrada enxuta: logo horizontal menor + login único ===== */
+.auth-screen{padding-top:18px;padding-bottom:34px}
+.auth-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.auth-logo{width:min(228px,62vw);height:auto;display:block}
+html[data-theme=light] .auth-logo{filter:drop-shadow(0 3px 10px rgba(242,92,5,.18))}
+.auth-top-btns{display:flex;gap:8px;align-items:center;flex:0 0 auto}
+.auth-tag{color:var(--muted);font-size:17px;font-weight:300;margin:10px 2px 16px}
+.auth-card{padding:17px 17px 19px}
+.auth-card label:first-child{margin-top:2px}
+.novo-por-aqui{margin-top:20px;text-align:center}
+.novo-por-aqui p{margin:0 0 9px}
+.novo-por-aqui .quero-comecar{margin-top:0;padding:17px 18px;font-size:17px}
+.auth-demo{margin-top:14px;text-align:center}
+.auth-discreto{margin:16px 0 0}
+.auth-discreto .link{font-size:14px;font-weight:500;color:var(--muted)}
+.auth-ajuda{margin-top:20px}

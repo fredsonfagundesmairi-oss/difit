@@ -8,13 +8,11 @@
    3) o app força a atualização sozinho ao abrir/voltar (service worker
       novo assume e a página recarrega) e mostra a telinha de novidades
       uma vez por versão. Nunca publicar versão nova sem os tópicos. */
-const APP_VERSION='15';
+const APP_VERSION='16';
 const NOVIDADES_ATUALIZACAO=[
- 'Cartão de conquista: ao concluir o treino, gere uma arte pronta para stories e WhatsApp com sua sequência e evolução — e convide um amigo para treinar junto.',
- 'Sequência e conquistas: chama de dias seguidos, meta da semana e medalhas no seu progresso.',
- 'Quero começar: quem quer treinar preenche a avaliação inicial e solicita o acesso; o personal recebe, aprova, cria o aluno e envia a senha inicial.',
- 'Olho na senha e salvar para o próximo acesso, com “Esqueci minha senha” chegando ao personal.',
- 'Tudo o que já existia continua: treinos, Pix com comprovante, música, compartilhar e instalar em 2 cliques.'
+ 'Tela de entrada enxuta: logo horizontal menor e só o login — o próprio acesso já define se você é personal (administrador) ou aluno, sem precisar escolher.',
+ 'Novo por aqui? Abaixo do login, inicie sua avaliação e solicite o acesso ao personal.',
+ 'Todo o resto continua como estava: treinos, Pix com comprovante, música, conquistas, compartilhar e instalar em 2 cliques.'
 ];
 /* Contato de suporte: os dados NÃO aparecem escritos na tela,
    só os botões que abrem direto. */
@@ -81,7 +79,7 @@ function normalizeDB(){
 }
 normalizeDB();save();
 let session=localStorage.getItem('difit-session')||sessionStorage.getItem('difit-session')||'';
-let view='inicio', authMode='login', authRole='personal';
+let view='inicio', authMode='login';
 let libFilter='Todos', libSearch='', builder={id:null,name:'',alunoId:'',items:[]};
 let selectedAlunoId='', chatWith='', payChargeId='', editingChargeId='', chargeAlunoId='', finFilter='todas', alunoFormOpen=false;
 let exec=null, timerInt=null, timerLeft=0, elapsedInt=null, receiptReading=false;
@@ -650,7 +648,7 @@ const ICONS={
  progresso:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg>',
  mais:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg>'};
 
-function logo(){return `<div class="logo"><img class="logo-img" src="logo-difit-horizontal.png?v=15" alt="DiFit Personal Trainer"></div>`}
+function logo(){return `<div class="logo"><img class="logo-img" src="logo-difit-horizontal.png?v=16" alt="DiFit Personal Trainer"></div>`}
 function nav(){
   const items=[['inicio','Início'],['treinos','Treinos'],['exercicios','Exercícios'],['progresso','Progresso'],['mais','Mais']];
   return `<nav class="nav">${items.map(([v,l])=>`<button class="${view===v?'on':''}" onclick="go('${v}')">${ICONS[v]}${l}</button>`).join('')}</nav>`;
@@ -779,42 +777,40 @@ window.forgotPass=()=>{
   const emailAtual=($('#a-email')?.value||authEmailSalvo||lembrado?.email||'').trim().toLowerCase();
   const el=document.createElement('div');
   el.className='install-sheet forgot-sheet';
-  const corpo=authRole==='aluno'?`
-    <p class="sub">Informe o e-mail da sua conta. O pedido de nova senha fica registrado e <b>chega ao seu personal</b>, que redefine a senha no painel dele e passa a nova para você.</p>
-    <label>E-mail da conta</label>
-    <input id="fp-email" type="email" name="username" autocomplete="username" placeholder="voce@email.com" value="${esc(emailAtual)}">
-    <button class="btn lime mt" data-send>Solicitar nova senha ao personal</button>
-    <div data-result></div>
-    <p class="sub" style="margin-top:14px">Nesta versão os dados ficam <b>neste aparelho</b>: o pedido aparece para o personal aqui. Se ele usa outro celular, avise também pelos botões abaixo.</p>
-    ${contatoBtns()}`
-  :`
-    <p class="sub">Nesta versão os dados ficam <b>neste aparelho</b> e ainda não há servidor para enviar e-mail automático de recuperação.</p>
-    <p class="sub">Peça orientação pelos botões abaixo. Para não esquecer de novo: marque <b>“Salvar para o próximo acesso”</b> e aceite quando o celular perguntar se quer salvar a senha — ele guarda com segurança.</p>
-    ${contatoBtns()}`;
   el.innerHTML=`<div class="share-card install-card">
     <button class="gif-close" aria-label="Fechar">✕</button>
     <h3>🔑 Esqueci minha senha</h3>
-    ${corpo}
+    <p class="sub">Informe o e-mail da sua conta. Se você é <b>aluno</b>, o pedido de nova senha <b>chega ao seu personal</b>, que redefine no painel dele e passa a nova para você.</p>
+    <label>E-mail da conta</label>
+    <input id="fp-email" type="email" name="username" autocomplete="username" placeholder="voce@email.com" value="${esc(emailAtual)}">
+    <button class="btn lime mt" data-send>Solicitar nova senha</button>
+    <div data-result></div>
+    <p class="sub" style="margin-top:14px">Nesta versão os dados ficam <b>neste aparelho</b>. Se o personal usa outro celular, avise também pelos botões abaixo.</p>
+    ${contatoBtns()}
     <button class="btn ghost mt" data-ok>Voltar para entrar</button>
   </div>`;
   el.addEventListener('click',e=>{if(e.target===el)el.remove()});
   el.querySelector('.gif-close').onclick=()=>el.remove();
   el.querySelector('[data-ok]').onclick=()=>el.remove();
   const send=el.querySelector('[data-send]');
-  if(send)send.onclick=()=>{
+  send.onclick=()=>{
     const email=el.querySelector('#fp-email').value.trim().toLowerCase();
     const box=el.querySelector('[data-result]');
     if(!email.includes('@')){box.innerHTML='<div class="demo mt">Digite o e-mail da sua conta para solicitar.</div>';return}
-    const aluno=DB.users.find(x=>x.email===email&&x.role==='aluno');
-    if(!aluno){
-      box.innerHTML='<div class="demo mt">Não achei aluno com esse e-mail <b>neste aparelho</b>. Confira o e-mail ou fale com seu personal pelos botões abaixo.</div>';
+    const conta=DB.users.find(x=>x.email===email);
+    if(!conta){
+      box.innerHTML='<div class="demo mt">Não achei conta com esse e-mail <b>neste aparelho</b>. Confira o e-mail ou fale com seu personal pelos botões abaixo.</div>';
       return;
     }
-    aluno.passRequestAt=Date.now();
-    DB.messages.push({id:uid(),from:aluno.id,to:aluno.personalId,
+    if(conta.role==='personal'){
+      box.innerHTML='<div class="demo mt">Nesta versão os dados ficam <b>neste aparelho</b> e ainda não há servidor para enviar e-mail automático de recuperação. Peça orientação pelos botões abaixo. Para não esquecer de novo: marque <b>“Salvar para o próximo acesso”</b> e aceite quando o celular perguntar se quer salvar a senha.</div>';
+      return;
+    }
+    conta.passRequestAt=Date.now();
+    DB.messages.push({id:uid(),from:conta.id,to:conta.personalId,
       text:'🔑 Esqueci minha senha do DiFit. Pode redefinir e me passar a nova, por favor?',at:Date.now()});
     save();
-    const personal=userById(aluno.personalId);
+    const personal=userById(conta.personalId);
     const whats=(personal?.whats||'').replace(/\D/g,'');
     box.innerHTML=`<div class="demo mt">✓ <b>Pedido enviado!</b> Ele chegou ao seu personal: quando ele redefinir, você entra com a nova senha que ele passar.</div>
       ${whats?`<a class="btn ghost mt" href="https://wa.me/${whats.length<=11?'55'+whats:whats}?text=${encodeURIComponent('Olá! Esqueci minha senha do DiFit e solicitei uma nova pelo aplicativo. Pode redefinir para mim?')}" target="_blank" rel="noopener">${WHATS_ICON} Avisar o personal no WhatsApp</a>`:''}`;
@@ -1014,56 +1010,58 @@ window.aprovarSolicitacao=id=>{
   document.body.appendChild(el);
 };
 
-/* ---------- Acesso ---------- */
+/* ---------- Acesso ----------
+   Entrada enxuta (pedido do Fredson): logo horizontal menor e só o
+   login — o próprio acesso define se é personal (administrador) ou
+   aluno, sem seletores. Abaixo, "Novo por aqui? Iniciar uma
+   avaliação". Criar conta fica discreto, em link pequeno. */
 function renderAuth(){
   const invite=new URLSearchParams(location.search).get('convite');
-  if(invite)authRole='aluno';
   const lembrado=lembrarAcesso();
-  if(lembrado&&!authEmailSalvo){authEmailSalvo=lembrado.email||'';if(!invite&&lembrado.role)authRole=lembrado.role}
-  $('#app').innerHTML=`<main class="screen">
-    <div class="hero"><div class="hero-top">${shareBtn()}<button class="theme-btn" onclick="toggleTheme()" aria-label="Alternar tema">${theme==='dark'?'☀':'☾'}</button></div>
-      <div class="logo-hero"><img src="logo-difit.png?v=15" alt="DiFit Personal Trainer"></div>
-      <h1>Seu treino,<br>simples de seguir.</h1>
-      <p class="sub">Personal monta. Aluno executa. Os dois acompanham a evolução.</p></div>
-    <div class="seg">
-      <button class="${authMode==='login'?'on':''}" onclick="setAuth('login')">Entrar</button>
-      <button class="${authMode==='cadastro'?'on':''}" onclick="setAuth('cadastro')">Criar conta</button>
+  if(lembrado&&!authEmailSalvo)authEmailSalvo=lembrado.email||'';
+  const cadastro=authMode==='cadastro';
+  $('#app').innerHTML=`<main class="screen auth-screen">
+    <div class="auth-top">
+      <img class="auth-logo" src="logo-difit-horizontal.png?v=16" alt="DiFit Personal Trainer">
+      <div class="auth-top-btns">${shareBtn()}<button class="theme-btn" onclick="toggleTheme()" aria-label="Alternar tema">${theme==='dark'?'☀':'☾'}</button></div>
     </div>
-    <div class="seg">
-      <button class="${authRole==='personal'?'on':''}" onclick="setRole('personal')">Sou personal</button>
-      <button class="${authRole==='aluno'?'on':''}" onclick="setRole('aluno')">Sou aluno</button>
-    </div>
-    <form class="card" onsubmit="event.preventDefault();doAuth()">
+    <p class="auth-tag">Seu treino, simples de seguir.</p>
+    <form class="card auth-card" onsubmit="event.preventDefault();doAuth()">
       ${invite?`<p class="pill">✓ Convite recebido — você entra ligado ao seu personal</p>`:''}
-      ${authMode==='cadastro'?`<label>Nome completo</label><input id="a-name" placeholder="Seu nome" autocomplete="name">
+      ${cadastro?`<label>Nome completo</label><input id="a-name" placeholder="Seu nome" autocomplete="name">
       <label>WhatsApp</label><input id="a-whats" placeholder="(74) 99999-9999" inputmode="tel" autocomplete="tel">`:''}
       <label>E-mail</label><input id="a-email" name="username" type="email" placeholder="voce@email.com" autocomplete="username" value="${esc(authEmailSalvo)}">
-      <label>Senha</label>${passField('a-pass','Sua senha',authMode==='login'?'current-password':'new-password')}
+      <label>Senha</label>${passField('a-pass','Sua senha',cadastro?'new-password':'current-password')}
       <div class="auth-options">
         <label class="checkline remember-line"><input type="checkbox" id="a-remember" ${lembrado?'checked':''}> Salvar para o próximo acesso</label>
-        ${authMode==='login'?`<button type="button" class="link" onclick="forgotPass()">Esqueci minha senha</button>`:''}
+        ${cadastro?'':`<button type="button" class="link" onclick="forgotPass()">Esqueci minha senha</button>`}
       </div>
-      <p class="sub remember-hint">Guarda seu e-mail e mantém você conectado neste aparelho. A senha quem salva com segurança é o próprio celular, se você aceitar quando ele perguntar.</p>
-      ${authMode==='cadastro'&&authRole==='aluno'&&!invite
-        ?`<div class="demo">Aluno entra por <b>convite do personal</b> ou pelo cadastro feito por ele no aplicativo. Peça o link de convite ao seu personal.</div>`
-        :`<button type="submit" class="btn lime mt">${authMode==='login'?'Entrar no DiFit':'Criar minha conta'}</button>`}
+      <button type="submit" class="btn lime mt">${cadastro?'Criar minha conta':'Entrar no DiFit'}</button>
     </form>
-    <button class="btn ghost quero-comecar" onclick="avaliacaoInicial()">🌱 Quero começar — avaliação inicial</button>
-    <p class="center install-hint">Novo por aqui? Preencha a avaliação, o personal recebe e envia sua senha de acesso.</p>
+    <div class="novo-por-aqui">
+      <p><b>Novo por aqui?</b></p>
+      <button class="btn ghost quero-comecar" onclick="avaliacaoInicial()">🌱 Iniciar uma avaliação</button>
+      <p class="center install-hint">Preencha a avaliação, o personal recebe e envia sua senha de acesso.</p>
+    </div>
     ${installBtnHTML()}
-    <div class="demo"><b>Para testar agora:</b><br>
-      Personal — personal@difit.app<br>Aluno — aluno@difit.app<br>Senha dos dois: <b>difit123</b></div>
-    <h2>Precisa de ajuda?</h2>
+    <div class="demo auth-demo"><b>Para testar agora:</b> personal@difit.app · aluno@difit.app · senha <b>difit123</b></div>
+    <p class="center auth-discreto">${cadastro
+      ?`<button type="button" class="link" onclick="setAuth('login')">Já tenho conta — entrar</button>`
+      :invite
+        ?`<button type="button" class="link" onclick="setAuth('cadastro')">Recebi convite e ainda não tenho conta — criar conta</button>`
+        :`<button type="button" class="link" onclick="setAuth('cadastro')">É personal e ainda não tem conta? Criar conta</button>`}</p>
+    <h2 class="auth-ajuda">Precisa de ajuda?</h2>
     ${contatoBtns()}
   </main>`;
 }
 window.setAuth=m=>{authEmailSalvo=$('#a-email')?.value||authEmailSalvo;authMode=m;renderAuth()};
-window.setRole=r=>{authEmailSalvo=$('#a-email')?.value||authEmailSalvo;authRole=r;renderAuth()};
 window.doAuth=()=>{
   const email=$('#a-email').value.trim().toLowerCase(), pass=$('#a-pass').value;
+  let u;
   if(authMode==='login'){
-    const u=DB.users.find(x=>x.email===email&&x.role===authRole);
-    if(!u||u.pass!==pass){toast('E-mail, senha ou perfil incorretos');return}
+    /* o login define o perfil: personal (administrador) ou aluno */
+    u=DB.users.find(x=>x.email===email);
+    if(!u||u.pass!==pass){toast('E-mail ou senha incorretos');return}
     session=u.id;
   }else{
     const name=$('#a-name').value.trim();
@@ -1071,13 +1069,13 @@ window.doAuth=()=>{
     if(DB.users.some(x=>x.email===email)){toast('Este e-mail já tem conta');return}
     const invite=new URLSearchParams(location.search).get('convite');
     const inviter=invite?DB.users.find(x=>x.id===invite&&x.role==='personal'):null;
-    if(authRole==='aluno'&&!inviter){toast('Aluno precisa do convite do personal');return}
-    const u={id:uid(),name,email,pass,role:authRole,whats:$('#a-whats').value.trim(),
-      personalId:authRole==='aluno'?inviter.id:'',
-      ...(authRole==='personal'?{pixKey:'',pixName:name,pixCity:''}:{blocked:false,monthlyValue:0,dueDay:10})};
+    const role=inviter?'aluno':'personal';
+    u={id:uid(),name,email,pass,role,whats:$('#a-whats').value.trim(),
+      personalId:role==='aluno'?inviter.id:'',
+      ...(role==='personal'?{pixKey:'',pixName:name,pixCity:''}:{blocked:false,monthlyValue:0,dueDay:10})};
     DB.users.push(u);session=u.id;save();
   }
-  salvarAcesso(email,authRole,!!$('#a-remember')?.checked);
+  salvarAcesso(email,u.role,!!$('#a-remember')?.checked);
   const logged=me();view=(logged&&logged.blocked)?'bloqueado':'inicio';render();
   toast(logged&&logged.blocked?'Seu acesso está bloqueado':'Bem-vindo(a) ao DiFit!');
 };
@@ -1417,7 +1415,7 @@ function desenharCartao(aluno,tipo){
     const img=new Image();
     img.onload=()=>{desenhar(img);res(cv)};
     img.onerror=()=>{desenhar(null);res(cv)};
-    img.src='logo-difit.png?v=15';
+    img.src='logo-difit.png?v=16';
   });
 }
 window.cartaoConquista=async(alunoId,tipo)=>{
