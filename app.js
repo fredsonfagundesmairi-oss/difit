@@ -1,6 +1,9 @@
 'use strict';
-/* DiFit — personal administrador + alunos. Dados locais neste aparelho;
-   para aparelhos diferentes compartilharem, será preciso backend depois.
+/* DiFit — personal administrador + alunos. Com o servidor ligado
+   (BACKEND_URL abaixo, Apps Script + planilha no Drive do dono),
+   personal e alunos compartilham tudo entre aparelhos; sem ele,
+   ou sem internet, o app continua funcionando neste aparelho e
+   sincroniza quando a conexão voltar.
 
    REGRA DE ATUALIZAÇÃO (pedido do Fredson, vale para TODA versão nova):
    1) subir APP_VERSION, o cache do sw.js (difit-vN), o ?v=N e o
@@ -11,13 +14,18 @@
       versão + service worker novo assume e a página recarrega) e mostra
       a telinha de novidades uma vez por versão. Nunca publicar versão
       nova sem os tópicos e sem subir o version.json. */
-const APP_VERSION='17';
+const APP_VERSION='19';
 const NOVIDADES_ATUALIZACAO=[
- 'Barra superior nova: logo horizontal pequeno, busca rápida e as 3 barrinhas (☰) abrindo o menu lateral em liquid glass.',
- 'Busca rápida: encontre exercícios, alunos, treinos e telas do aplicativo e vá direto ao lugar, sem precisar navegar.',
- 'Atualização automática corrigida: ao abrir ou voltar ao aplicativo, ele confere a versão publicada e se atualiza sozinho, sem ficar preso na versão antiga.',
- 'Todo o resto continua como estava: treinos, Pix com comprovante, música, conquistas, compartilhar e instalar em 2 cliques.'
+ 'Novo: postar o treino no Instagram direto do DiFit — arte pronta com o levantamento do treino, frase motivacional e legenda para copiar, em 2 toques.',
+ 'Agora o DiFit funciona entre aparelhos: treino que o personal monta aparece no celular do aluno, e o que o aluno faz aparece para o personal.',
+ 'Comprovante Pix enviado pelo aluno chega ao personal e fica arquivado no Google Drive, por aluno, período e data.',
+ 'Avaliação de quem quer começar e pedido de nova senha chegam ao personal de verdade, com aviso dentro do app e por e-mail.',
+ 'Sem internet, continua funcionando neste aparelho e sincroniza sozinho quando a conexão voltar. Todo o resto continua como estava.'
 ];
+/* Servidor do DiFit (Google Apps Script na conta do dono, sem custo
+   e sem conta nova). Quem publicar cola aqui a URL /exec da
+   implantação — ver backend/INSTALACAO.md. Vazio = só neste aparelho. */
+const BACKEND_URL='https://script.google.com/macros/s/AKfycbxCfiwKdz7dLWXVl1qru6hS3Xbz69h4GsoLyU64UkmPEvqkReeYIhDxK9MgWEYGqoY/exec';
 /* Contato de suporte: os dados NÃO aparecem escritos na tela,
    só os botões que abrem direto. */
 const CONTATO_WHATS='https://wa.me/5574999679797';
@@ -68,7 +76,9 @@ function seed(){
 const JA_USAVA=!!(localStorage.getItem('difit-db')||localStorage.getItem('difit-session'));
 let DB;
 try{DB=JSON.parse(localStorage.getItem('difit-db'))||seed()}catch(e){DB=seed()}
-const save=()=>localStorage.setItem('difit-db',JSON.stringify(DB));
+let agendarSincronizacao=null; /* definido na camada de sincronização */
+const save=()=>{localStorage.setItem('difit-db',JSON.stringify(DB));
+  if(agendarSincronizacao)agendarSincronizacao()};
 /* Migração das versões anteriores (cobrança só tinha paid:true/false). */
 function normalizeDB(){
   DB.users=DB.users||[];DB.workouts=DB.workouts||[];DB.history=DB.history||[];
@@ -198,6 +208,228 @@ function organizedReceipts(){
   return DB.charges.filter(c=>c.receipt&&ids.has(c.alunoId))
     .sort((x,y)=>driveReceiptPath(x).localeCompare(driveReceiptPath(y),'pt-BR'));
 }
+
+/* ---------- Servidor e sincronização entre aparelhos ----------
+   Backend: Google Apps Script + planilha no Drive do dono (ver
+   backend/Codigo.gs e backend/INSTALACAO.md), sem conta nova e sem
+   custo. Com BACKEND_URL preenchido, login/cadastro/avaliação/
+   pedido de senha falam com o servidor e cada save() sincroniza o
+   que mudou; o estado do servidor é a verdade, sem apagar edição
+   local ainda não enviada. Sem servidor ou sem internet, tudo
+   continua neste aparelho (modo local/reserva) e sincroniza depois. */
+function backendUrl(){
+  return BACKEND_URL||localStorage.getItem('difit-backend-url')||'';
+}
+function backendAtivo(){return !!backendUrl()}
+let backendToken=localStorage.getItem('difit-token')||sessionStorage.getItem('difit-token')||'';
+let syncSnapshot=null;
+try{syncSnapshot=JSON.parse(localStorage.getItem('difit-sync-snapshot'))||null}catch(e){}
+let syncRevision=parseInt(localStorage.getItem('difit-sync-revision')||'0',10)||0;
+let syncStatus=backendAtivo()?'pendente':'local'; /* local|ok|pendente|sincronizando|erro|offline */
+let lastSyncAt=parseInt(localStorage.getItem('difit-last-sync')||'0',10)||0;
+let syncTimer=null,syncing=false,syncDeNovo=false;
+const SYNC=window.DiFitSync;
+
+async function apiBackend(action,data,comToken=true){
+  const url=backendUrl();
+  if(!url)throw new Error('servidor não ligado');
+  /* text/plain evita preflight CORS, que o Apps Script não responde */
+  const resp=await fetch(url,{method:'POST',
+    headers:{'Content-Type':'text/plain;charset=utf-8'},
+    body:JSON.stringify({action,token:comToken?backendToken:'',data:data||{}})});
+  if(!resp.ok)throw new Error('servidor respondeu '+resp.status);
+  const json=await resp.json();
+  if(json&&json.sessaoExpirada){
+    backendToken='';localStorage.removeItem('difit-token');sessionStorage.removeItem('difit-token');
+  }
+  return json;
+}
+function guardarToken(token,lembrar){
+  backendToken=token||'';
+  if(lembrar){localStorage.setItem('difit-token',backendToken);sessionStorage.removeItem('difit-token')}
+  else{sessionStorage.setItem('difit-token',backendToken);localStorage.removeItem('difit-token')}
+}
+function guardarSnapshot(){
+  try{
+    localStorage.setItem('difit-sync-snapshot',JSON.stringify(syncSnapshot));
+    localStorage.setItem('difit-sync-revision',String(syncRevision));
+    localStorage.setItem('difit-last-sync',String(lastSyncAt));
+  }catch(e){}
+}
+function dadosLocaisReais(db){
+  return (db.users||[]).some(u=>u.email&&!/@difit\.app$/.test(u.email));
+}
+function aplicarEstadoServidor(resp,opcoes={}){
+  /* opcoes.excluir: operações já enviadas nesta sincronização —
+     o servidor já decidiu sobre elas, não reaplicar por cima */
+  if(!resp||!resp.state)return false;
+  if(opcoes.primeiro&&dadosLocaisReais(DB)&&!localStorage.getItem('difit-db-backup-pre-servidor')){
+    /* nunca perder o que estava só neste aparelho */
+    try{localStorage.setItem('difit-db-backup-pre-servidor',JSON.stringify(DB))}catch(e){}
+  }
+  const mescla=opcoes.primeiro
+    ?{db:SYNC.clone(resp.state),pendentes:0}
+    :SYNC.mesclarEstado(DB,resp.state,syncSnapshot,opcoes.excluir);
+  DB=mescla.db;
+  normalizeDB();
+  syncSnapshot=SYNC.snapshot(resp.state);
+  syncRevision=resp.revision||syncRevision;
+  lastSyncAt=Date.now();
+  localStorage.setItem('difit-db',JSON.stringify(DB));
+  guardarSnapshot();
+  if(resp.user&&!session)session=resp.user.id;
+  return mescla.pendentes>0;
+}
+function editandoFormulario(){
+  const a=document.activeElement;
+  return a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)&&a.type!=='checkbox';
+}
+async function sincronizarServidor(motivo){
+  if(!backendAtivo()||!backendToken||!session)return false;
+  if(syncing){syncDeNovo=true;return false}
+  if(!navigator.onLine){syncStatus='offline';return false}
+  syncing=true;syncStatus='sincronizando';
+  try{
+    if(!syncSnapshot){
+      const r=await apiBackend('estado');
+      if(!r.ok)throw new Error(r.erro||'falha ao baixar');
+      aplicarEstadoServidor(r);
+    }
+    const ops=SYNC.diff(DB,syncSnapshot);
+    let resp;
+    if(ops.length){
+      resp=await apiBackend('sincronizar',{ops});
+      if(!resp.ok)throw new Error(resp.erro||'falha ao sincronizar');
+      /* senha confirmada pelo servidor: troca pela marca neste aparelho */
+      const recusadas=new Set((resp.recusadas||[]).map(r=>r.colecao+':'+r.id));
+      ops.forEach(op=>{
+        if(op.colecao==='users'&&op.dados&&op.dados.pass&&!recusadas.has('users:'+op.id)){
+          const u=DB.users.find(x=>x.id===op.id);
+          if(u)u.pass=SYNC.MARCA_SENHA;
+        }
+      });
+      if(resp.recusadas&&resp.recusadas.length){
+        console.warn('DiFit: operações recusadas pelo servidor',resp.recusadas);
+        toast('Algumas alterações não foram aceitas pelo servidor: '+resp.recusadas[0].motivo);
+      }
+    }else{
+      resp=await apiBackend('estado');
+      if(!resp.ok)throw new Error(resp.erro||'falha ao baixar');
+    }
+    const tinhaPendente=aplicarEstadoServidor(resp,{excluir:ops.map(op=>op.colecao+':'+op.id)});
+    syncStatus=tinhaPendente?'pendente':'ok';
+    if(!editandoFormulario()&&me())render();
+    return true;
+  }catch(e){
+    syncStatus=navigator.onLine?'erro':'offline';
+    console.warn('DiFit: sincronização falhou',e);
+    return false;
+  }finally{
+    syncing=false;
+    if(syncDeNovo){syncDeNovo=false;agendarSincronizacao(300)}
+  }
+}
+agendarSincronizacao=(ms=900)=>{
+  if(!backendAtivo()||!backendToken||!session)return;
+  syncStatus=navigator.onLine?'pendente':'offline';
+  clearTimeout(syncTimer);
+  syncTimer=setTimeout(()=>sincronizarServidor('mudanca-local'),ms);
+};
+window.sincronizarAgora=async()=>{
+  toast('Sincronizando…');
+  const ok=await sincronizarServidor('manual');
+  toast(ok?'Tudo sincronizado ✓':'Não consegui sincronizar agora — fica guardado neste aparelho e tento de novo sozinho');
+  render();
+};
+window.addEventListener('online',()=>agendarSincronizacao(300));
+window.addEventListener('offline',()=>{syncStatus='offline'});
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden)agendarSincronizacao(300);
+});
+setInterval(()=>{if(!document.hidden)agendarSincronizacao(0)},45000);
+
+/* Comprovante: sobe o arquivo para o Drive do personal (pasta por
+   aluno/período/data) e baixa de lá quando não está neste aparelho. */
+function blobParaBase64(blob){
+  return new Promise((res,rej)=>{
+    const r=new FileReader();
+    r.onload=()=>res(String(r.result).split(',')[1]||'');
+    r.onerror=()=>rej(r.error);
+    r.readAsDataURL(blob);
+  });
+}
+async function enviarComprovanteServidor(c,file){
+  if(!backendAtivo()||!backendToken||!c||!file)return false;
+  try{
+    const resp=await apiBackend('enviarComprovante',{
+      chargeId:c.id,periodo:receiptPeriodo(c),nomeArquivo:receiptFileName(c),
+      tipo:file.type||c.receipt?.type||'',base64:await blobParaBase64(file)});
+    if(resp.ok&&resp.charge&&resp.charge.receipt){
+      c.receipt={...c.receipt,...resp.charge.receipt};
+      return true;
+    }
+    console.warn('DiFit: comprovante não subiu',resp.erro);
+  }catch(e){console.warn('DiFit: comprovante não subiu',e)}
+  return false;
+}
+async function baixarComprovanteServidor(c){
+  if(!backendAtivo()||!backendToken||!c||!c.receipt||!c.receipt.driveId)return null;
+  try{
+    const resp=await apiBackend('baixarComprovante',{chargeId:c.id});
+    if(!resp.ok||!resp.base64)return null;
+    const bin=atob(resp.base64),bytes=new Uint8Array(bin.length);
+    for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+    const blob=new Blob([bytes],{type:resp.tipo||c.receipt.type||'application/octet-stream'});
+    receiptPut(c.receipt.id,blob); /* guarda neste aparelho também */
+    return blob;
+  }catch(e){return null}
+}
+
+/* Migração: envia ao servidor os dados que estavam só neste
+   aparelho (backup pré-servidor ou banco local atual). */
+window.migrarDadosLocais=async()=>{
+  const u=me();
+  if(!u||u.role!=='personal'){toast('Só o personal migra os dados');return}
+  if(!backendAtivo()||!backendToken){toast('Entre com o servidor ligado para migrar');return}
+  let origem=null;
+  try{origem=JSON.parse(localStorage.getItem('difit-db-backup-pre-servidor'))}catch(e){}
+  if(!origem||!dadosLocaisReais(origem))origem=DB;
+  if(!dadosLocaisReais(origem)){toast('Não há dados locais reais para migrar (só contas de teste)');return}
+  if(!confirm('Enviar os alunos, treinos e cobranças que estavam neste aparelho para o servidor? Rodar de novo não duplica.'))return;
+  toast('Migrando dados para o servidor…');
+  try{
+    const resp=await apiBackend('migrar',{db:origem});
+    if(!resp.ok){toast(resp.erro||'Migração não concluída');return}
+    aplicarEstadoServidor(resp,{primeiro:false});
+    const r=resp.relatorio||{};
+    toast('Migração pronta ✓ '+(r.alunosCriados||0)+' aluno(s) criado(s), '+
+      (r.alunosReaproveitados||0)+' reaproveitado(s), '+(r.dados||0)+' itens enviados');
+    if(r.ignorados&&r.ignorados.length)console.warn('DiFit migração, ignorados:',r.ignorados);
+    render();
+  }catch(e){toast('Sem conexão para migrar agora. Tente de novo com internet.')}
+};
+function syncCardHTML(u){
+  if(!backendAtivo()){
+    return `<div class="demo">Os dados ficam <b>neste aparelho</b> nesta versão (sem servidor). Para personal e alunos compartilharem em aparelhos diferentes, será preciso ligar um backend depois.</div>`;
+  }
+  const rotulo={ok:'✓ Tudo sincronizado',pendente:'⏳ Alterações aguardando envio',
+    sincronizando:'⏳ Sincronizando…',erro:'⚠ Não consegui sincronizar — tento de novo sozinho',
+    offline:'📴 Sem internet — guardado neste aparelho',local:'Neste aparelho'}[syncStatus]||syncStatus;
+  const quando=lastSyncAt?' · última sincronização '+fmtDT(lastSyncAt):'';
+  const temBackup=!!localStorage.getItem('difit-db-backup-pre-servidor');
+  return `<div class="card"><h3>☁ Servidor e sincronização</h3>
+    <p class="sub" style="margin:8px 0 0"><b>${rotulo}</b>${quando}.<br>
+    Personal e alunos compartilham treinos, cobranças, comprovantes e mensagens entre aparelhos. Sem internet, continua neste aparelho e sincroniza ao voltar.</p>
+    <button class="btn ghost mt" onclick="sincronizarAgora()">Sincronizar agora</button>
+    ${u.role==='personal'?`<label class="checkline" style="margin-top:14px"><input type="checkbox" ${u.notifyEmail!==false?'checked':''} onchange="toggleNotifyEmail(this.checked)"> Avisar por e-mail (nova avaliação, comprovante, pedido de senha)</label>
+    <button class="btn ghost mt" onclick="migrarDadosLocais()">⬆ Enviar dados deste aparelho para o servidor${temBackup?' (inclui o que estava aqui antes)':''}</button>`:''}
+  </div>`;
+}
+window.toggleNotifyEmail=on=>{
+  const u=me();if(!u)return;
+  u.notifyEmail=!!on;save();
+  toast(on?'Avisos por e-mail ligados ✉':'Avisos por e-mail desligados');
+};
 /* Zip simples (sem compressão) gerado no aparelho, pastas de verdade. */
 const CRC_TABLE=(()=>{const t=[];for(let n=0;n<256;n++){let c=n;
   for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
@@ -238,7 +470,7 @@ function makeZip(files){ /* files: [{path, data:Uint8Array, date:Date}] */
 async function buildReceiptsZip(){
   const list=organizedReceipts(),files=[],usados=new Set(),linhas=[];
   for(const c of list){
-    const blob=await receiptGet(c.receipt.id);
+    const blob=await receiptGet(c.receipt.id)||await baixarComprovanteServidor(c);
     if(!blob)continue;
     let path=driveReceiptPath(c),n=2;
     while(usados.has(path)){path=driveReceiptPath(c).replace(/(\.[^.]+)$/,'-'+(n++)+'$1')}
@@ -652,7 +884,7 @@ const ICONS={
  progresso:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg>',
  mais:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg>'};
 
-function logo(){return `<div class="logo"><img class="logo-img" src="logo-difit-horizontal.png?v=17" alt="DiFit Personal Trainer"></div>`}
+function logo(){return `<div class="logo"><img class="logo-img" src="logo-difit-horizontal.png?v=19" alt="DiFit Personal Trainer"></div>`}
 function nav(){
   const items=[['inicio','Início'],['treinos','Treinos'],['exercicios','Exercícios'],['progresso','Progresso'],['mais','Mais']];
   return `<nav class="nav">${items.map(([v,l])=>`<button class="${view===v?'on':''}" onclick="go('${v}')">${ICONS[v]}${l}</button>`).join('')}</nav>`;
@@ -773,7 +1005,7 @@ window.openSideMenu=()=>{
   el.className='side-menu-overlay';
   el.innerHTML=`<aside class="side-menu" role="dialog" aria-label="Menu do DiFit">
     <div class="side-head">
-      <img class="side-logo" src="logo-difit-horizontal.png?v=17" alt="DiFit Personal Trainer">
+      <img class="side-logo" src="logo-difit-horizontal.png?v=19" alt="DiFit Personal Trainer">
       <button class="gif-close side-close" aria-label="Fechar menu">✕</button>
     </div>
     <div class="side-profile">
@@ -1002,7 +1234,7 @@ window.forgotPass=()=>{
     <input id="fp-email" type="email" name="username" autocomplete="username" placeholder="voce@email.com" value="${esc(emailAtual)}">
     <button class="btn lime mt" data-send>Solicitar nova senha</button>
     <div data-result></div>
-    <p class="sub" style="margin-top:14px">Nesta versão os dados ficam <b>neste aparelho</b>. Se o personal usa outro celular, avise também pelos botões abaixo.</p>
+    ${backendAtivo()?'<p class="sub" style="margin-top:14px">O pedido chega ao personal mesmo em outro celular. Se preferir, avise também pelos botões abaixo.</p>':'<p class="sub" style="margin-top:14px">Nesta versão os dados ficam <b>neste aparelho</b>. Se o personal usa outro celular, avise também pelos botões abaixo.</p>'}
     ${contatoBtns()}
     <button class="btn ghost mt" data-ok>Voltar para entrar</button>
   </div>`;
@@ -1010,9 +1242,27 @@ window.forgotPass=()=>{
   el.querySelector('.gif-close').onclick=()=>el.remove();
   el.querySelector('[data-ok]').onclick=()=>el.remove();
   const send=el.querySelector('[data-send]');
-  send.onclick=()=>{
+  send.onclick=async()=>{
     const email=el.querySelector('#fp-email').value.trim().toLowerCase();
     const box=el.querySelector('[data-result]');
+    if(backendAtivo()){
+      if(!email.includes('@')){box.innerHTML='<div class="demo mt">Digite o e-mail da sua conta para solicitar.</div>';return}
+      send.disabled=true;send.textContent='Enviando pedido…';
+      try{
+        const resp=await apiBackend('solicitarSenha',{email},false);
+        if(resp.ok){
+          box.innerHTML='<div class="demo mt">✓ <b>Pedido enviado!</b> Se o e-mail for de aluno, ele chegou ao personal (com aviso no app e por e-mail): quando ele redefinir, você entra com a nova senha que ele passar. Se você é o personal, fale pelos botões abaixo.</div>';
+          send.textContent='✓ Nova senha solicitada';
+          toast('Pedido de nova senha enviado ✓');
+          return;
+        }
+        box.innerHTML='<div class="demo mt">'+esc(resp.erro||'Não consegui enviar agora.')+'</div>';
+      }catch(e){
+        box.innerHTML='<div class="demo mt">Sem conexão agora. Conecte à internet e tente de novo, ou avise pelos botões abaixo.</div>';
+      }
+      send.disabled=false;send.textContent='Solicitar nova senha';
+      return;
+    }
     if(!email.includes('@')){box.innerHTML='<div class="demo mt">Digite o e-mail da sua conta para solicitar.</div>';return}
     const conta=DB.users.find(x=>x.email===email);
     if(!conta){
@@ -1090,8 +1340,8 @@ window.avaliacaoInicial=()=>{
       <label>Dias disponíveis</label>
       <div class="dias-row">${DIAS_SEMANA.map(d=>`<label class="dia-chip"><input type="checkbox" class="av-dia" value="${d}"><span>${d}</span></label>`).join('')}</div>
       <label>Horário preferido</label><input id="av-horario" placeholder="Ex.: manhã cedo, 18h…">
-      <label>Senha que você quer usar (opcional)</label>
-      ${passField('av-pass','6+ letras — ou o personal define','new-password')}
+      ${backendAtivo()?'':'<label>Senha que você quer usar (opcional)</label>'}
+      ${backendAtivo()?'<p class="sub">A senha inicial é definida pelo personal ao aprovar e enviada no seu WhatsApp.</p>':passField('av-pass','6+ letras — ou o personal define','new-password')}
       <label>Observações</label>
       <textarea id="av-obs" rows="2" placeholder="Algo mais que o personal precisa saber?"></textarea>
       <button class="btn lime mt" data-send>Enviar avaliação e solicitar acesso</button>
@@ -1102,20 +1352,51 @@ window.avaliacaoInicial=()=>{
   el.addEventListener('click',e=>{if(e.target===el)el.remove()});
   el.querySelector('.gif-close').onclick=()=>el.remove();
   el.querySelector('[data-ok]').onclick=()=>el.remove();
-  el.querySelector('[data-send]').onclick=()=>{
+  el.querySelector('[data-send]').onclick=async()=>{
     const v=id=>el.querySelector(id).value.trim();
     const nome=v('#av-nome'),whats=v('#av-whats'),email=v('#av-email').toLowerCase();
     const box=el.querySelector('[data-result]');
     if(!nome||whats.replace(/\D/g,'').length<10||!email.includes('@')){
       box.innerHTML='<div class="demo mt">Preencha <b>nome, WhatsApp e e-mail válido</b> para enviar.</div>';return}
-    if(DB.users.some(x=>x.email===email)){
+    if(!backendAtivo()&&DB.users.some(x=>x.email===email)){
       box.innerHTML='<div class="demo mt">Esse e-mail <b>já tem conta</b> no DiFit. Volte e entre, ou use “Esqueci minha senha”.</div>';return}
-    const senhaDesejada=el.querySelector('#av-pass').value;
+    const senhaDesejada=el.querySelector('#av-pass')?.value||'';
     if(senhaDesejada&&senhaDesejada.length<6){
       box.innerHTML='<div class="demo mt">A senha desejada precisa de <b>6+ letras</b> — ou deixe em branco que o personal define.</div>';return}
     const invite=new URLSearchParams(location.search).get('convite');
     const personal=(invite&&DB.users.find(x=>x.id===invite&&x.role==='personal'))
       ||DB.users.find(x=>x.role==='personal');
+    if(backendAtivo()){
+      const btn=el.querySelector('[data-send]');
+      btn.disabled=true;btn.textContent='Enviando avaliação…';
+      try{
+        const resp=await apiBackend('enviarAvaliacao',{
+          nome,whats,email,idade:v('#av-idade'),
+          peso:parseFloat(v('#av-peso').replace(',','.'))||'',
+          altura:parseFloat(v('#av-altura').replace(',','.'))||'',
+          objetivo:v('#av-objetivo'),nivel:v('#av-nivel'),lesoes:v('#av-lesoes'),
+          dias:[...el.querySelectorAll('.av-dia:checked')].map(c=>c.value),
+          horario:v('#av-horario'),obs:v('#av-obs'),
+          personalId:invite||''},false);
+        if(resp.ok){
+          el.querySelector('[data-form]').innerHTML=`
+            <div class="demo">✓ <b>Avaliação enviada!</b><br>
+            Ela chegou ao personal. Assim que ele aprovar, ele cria seu acesso e envia sua <b>senha inicial</b> pelo WhatsApp informado.</div>
+            <p class="sub" style="margin-top:14px">Se quiser, avise também por um dos botões:</p>
+            <div class="contato-row">
+              <a class="btn ghost contato-btn" href="${CONTATO_WHATS}" target="_blank" rel="noopener">${WHATS_ICON} Falar no WhatsApp</a>
+              <a class="btn ghost contato-btn" href="${CONTATO_EMAIL}">${MAIL_ICON} Enviar e-mail</a>
+            </div>`;
+          toast('Avaliação enviada ao personal ✓');
+          return;
+        }
+        box.innerHTML='<div class="demo mt">'+esc(resp.erro||'Não consegui enviar agora.')+'</div>';
+      }catch(e){
+        box.innerHTML='<div class="demo mt">Sem conexão agora. Conecte à internet e tente de novo — ou envie pelos botões de contato.</div>';
+      }
+      btn.disabled=false;btn.textContent='Enviar avaliação e solicitar acesso';
+      return;
+    }
     const dados={nome,whats,email,idade:v('#av-idade'),
       peso:parseFloat(v('#av-peso').replace(',','.'))||'',
       altura:parseFloat(v('#av-altura').replace(',','.'))||'',
@@ -1239,7 +1520,7 @@ function renderAuth(){
   const cadastro=authMode==='cadastro';
   $('#app').innerHTML=`<main class="screen auth-screen">
     <div class="auth-top">
-      <img class="auth-logo" src="logo-difit-horizontal.png?v=17" alt="DiFit Personal Trainer">
+      <img class="auth-logo" src="logo-difit-horizontal.png?v=19" alt="DiFit Personal Trainer">
       <div class="auth-top-btns">${shareBtn()}<button class="theme-btn" onclick="toggleTheme()" aria-label="Alternar tema">${theme==='dark'?'☀':'☾'}</button></div>
     </div>
     <p class="auth-tag">Seu treino, simples de seguir.</p>
@@ -1272,8 +1553,45 @@ function renderAuth(){
   </main>`;
 }
 window.setAuth=m=>{authEmailSalvo=$('#a-email')?.value||authEmailSalvo;authMode=m;renderAuth()};
-window.doAuth=()=>{
+window.doAuth=async()=>{
   const email=$('#a-email').value.trim().toLowerCase(), pass=$('#a-pass').value;
+  const lembrar=!!$('#a-remember')?.checked;
+  if(backendAtivo()){
+    const btn=document.querySelector('.auth-card button[type=submit]');
+    if(btn){btn.disabled=true;btn.textContent=authMode==='login'?'Entrando…':'Criando conta…'}
+    try{
+      const invite=new URLSearchParams(location.search).get('convite');
+      const resp=authMode==='login'
+        ?await apiBackend('login',{email,pass,lembrar},false)
+        :await apiBackend('cadastrar',{name:$('#a-name').value.trim(),whats:$('#a-whats').value.trim(),
+            email,pass,convite:invite||'',lembrar},false);
+      if(resp.ok&&resp.token){
+        guardarToken(resp.token,lembrar);
+        session=resp.user.id;
+        aplicarEstadoServidor(resp,{primeiro:true});
+        salvarAcesso(email,resp.user.role,lembrar);
+        const logged=me();view=(logged&&logged.blocked)?'bloqueado':'inicio';render();
+        toast(logged&&logged.blocked?'Seu acesso está bloqueado':'Bem-vindo(a) ao DiFit!');
+        agendarSincronizacao(600);
+        return;
+      }
+      toast(resp.erro||'Não consegui entrar');
+      if(btn){btn.disabled=false;btn.textContent=authMode==='login'?'Entrar no DiFit':'Criar minha conta'}
+      return;
+    }catch(e){
+      /* sem internet: entra neste aparelho se a conta já estiver aqui */
+      const local=DB.users.find(x=>x.email===email);
+      if(authMode==='login'&&local&&(local.pass===pass||local.pass===SYNC.MARCA_SENHA&&backendToken)){
+        session=local.id;salvarAcesso(email,local.role,lembrar);
+        view=local.blocked?'bloqueado':'inicio';render();
+        toast('Sem conexão: você entrou neste aparelho. Sincroniza quando a internet voltar.');
+        return;
+      }
+      toast('Sem conexão com o servidor. Conecte à internet e tente de novo.');
+      if(btn){btn.disabled=false;btn.textContent=authMode==='login'?'Entrar no DiFit':'Criar minha conta'}
+      return;
+    }
+  }
   let u;
   if(authMode==='login'){
     /* o login define o perfil: personal (administrador) ou aluno */
@@ -1296,7 +1614,10 @@ window.doAuth=()=>{
   const logged=me();view=(logged&&logged.blocked)?'bloqueado':'inicio';render();
   toast(logged&&logged.blocked?'Seu acesso está bloqueado':'Bem-vindo(a) ao DiFit!');
 };
-window.logout=()=>{stopRadio();session='';localStorage.removeItem('difit-session');sessionStorage.removeItem('difit-session');view='inicio';render()};
+window.logout=()=>{stopRadio();
+  if(backendAtivo()&&backendToken)apiBackend('sair').catch(()=>{});
+  guardarToken('',false);syncSnapshot=null;guardarSnapshot();
+  session='';localStorage.removeItem('difit-session');sessionStorage.removeItem('difit-session');view='inicio';render()};
 
 /* ---------- Início ---------- */
 const greet=()=>{const h=new Date().getHours();return h<12?'Bom dia':h<18?'Boa tarde':'Boa noite'};
@@ -1531,8 +1852,10 @@ window.finishExec=()=>{
   const w=exec.workout;
   const volume=w.items.reduce((s,i,ii)=>s+i.sets*(parseInt(i.reps)||10)*(exec.loads[ii]||0),0);
   const loads={};w.items.forEach((i,ii)=>loads[exById(i.exId).name]=exec.loads[ii]);
+  const detalhes=w.items.map((i,ii)=>({name:exById(i.exId).name,sets:i.sets,reps:String(i.reps),
+    load:exec.loads[ii]||0,doneSets:Array.from({length:i.sets},(_,ss)=>exec.done[ii+'-'+ss]).filter(Boolean).length}));
   DB.history.push({id:uid(),alunoId:session,workoutName:w.name,date:today(),
-    minutes:Math.max(1,Math.round((Date.now()-exec.started)/60000)),volume,loads});
+    minutes:Math.max(1,Math.round((Date.now()-exec.started)/60000)),volume,loads,detalhes});
   const minutos=Math.max(1,Math.round((Date.now()-exec.started)/60000));
   save();exec=null;view='progresso';render();
   celebracaoTreino(session,w.name,minutos,volume);
@@ -1632,7 +1955,7 @@ function desenharCartao(aluno,tipo){
     const img=new Image();
     img.onload=()=>{desenhar(img);res(cv)};
     img.onerror=()=>{desenhar(null);res(cv)};
-    img.src='logo-difit.png?v=17';
+    img.src='logo-difit.png?v=19';
   });
 }
 window.cartaoConquista=async(alunoId,tipo)=>{
@@ -1673,6 +1996,198 @@ window.cartaoConquista=async(alunoId,tipo)=>{
   };
   document.body.appendChild(el);
 };
+
+/* ---------- Postar o treino no Instagram ----------
+   Arte pronta (stories 1080x1920 ou feed 1080x1350) com o breve
+   levantamento do treino + frase motivacional, legenda pronta para
+   copiar e compartilhamento nativo (o Instagram aparece ali).
+   Honesto: o Instagram não aceita postagem automática de fora;
+   o caminho é compartilhar a arte e colar a legenda — 2 toques. */
+const FRASES_TREINO=[
+ 'Constância vence motivação. Um treino de cada vez. 💪',
+ 'Tudo posso naquele que me fortalece. (Fp 4.13) 🙏',
+ 'Cuide do corpo que Deus te deu. Hoje eu cuidei do meu!',
+ 'Você não precisa ser o melhor hoje. Só precisa aparecer.',
+ 'Pequeno progresso todo dia vira grande resultado.',
+ 'Disciplina é fazer mesmo sem vontade. Feito! ✅',
+ 'O corpo alcança o que a mente acredita. Bora!',
+ 'Seu único concorrente é quem você era ontem.',
+ 'Força e coragem: não desista no meio do caminho. (Js 1.9)',
+ 'Daqui a um ano você vai desejar ter começado hoje.',
+ 'Treino feito é promessa cumprida com você mesmo.',
+ 'Alegria do Senhor é a nossa força — e hoje teve treino! (Ne 8.10)'];
+function levantamentoTreino(aluno,h){
+  const c=conquistas(aluno.id);
+  let itens=(h.detalhes&&h.detalhes.length)?h.detalhes:null;
+  if(!itens){ /* treino antigo, sem detalhes: monta da ficha + cargas */
+    const w=DB.workouts.find(x=>x.alunoId===aluno.id&&x.name===h.workoutName);
+    itens=w?w.items.map(i=>({name:exById(i.exId).name,sets:i.sets,reps:String(i.reps),
+      load:(h.loads&&h.loads[exById(i.exId).name])||i.load||0,doneSets:i.sets}))
+      :Object.keys(h.loads||{}).map(n=>({name:n,sets:0,reps:'',load:h.loads[n],doneSets:0}));
+  }
+  const series=itens.reduce((s,i)=>s+(i.doneSets||i.sets||0),0);
+  const reps=itens.reduce((s,i)=>s+(i.doneSets||i.sets||0)*(parseInt(i.reps)||0),0);
+  return {h,itens,series,reps,seq:c.seq,semana:c.semana,total:c.total,perda:c.perda};
+}
+function fraseTreino(lev,extra){
+  const base=(lev.total+lev.h.date.split('-').join('')*1+(extra||0))%FRASES_TREINO.length;
+  return FRASES_TREINO[Math.abs(base)%FRASES_TREINO.length];
+}
+function legendaInstagram(aluno,lev,frase){
+  const linhas=lev.itens.slice(0,8).map(i=>
+    '• '+i.name+(i.sets?' — '+(i.doneSets||i.sets)+'×'+i.reps:'')+(i.load?' · '+i.load+' kg':''));
+  return ['Treino feito! 💪 '+lev.h.workoutName+' ('+fmtDate(lev.h.date)+')','',
+    '⏱ '+lev.h.minutes+' min'+(lev.series?' · '+lev.series+' séries':'')+
+    (lev.reps?' · ~'+lev.reps+' repetições':'')+
+    (Number(lev.h.volume)?' · volume '+Number(lev.h.volume).toLocaleString('pt-BR')+' kg':''),
+    ...linhas,
+    lev.seq>1?'🔥 '+lev.seq+' dias de sequência!':'',
+    lev.perda>0?'⚖ Já foram −'+String(lev.perda).replace('.',',')+' kg desde o início!':'',
+    '',frase,'',
+    'Treino montado pelo meu personal no DiFit. Quer começar também? '+APP_URL,
+    '#treino #academia #saude #disciplina #constancia #fe #DiFit']
+    .filter(l=>l!=='').join('\n');
+}
+function desenharArteTreino(aluno,lev,frase,formato){
+  const W=1080,H=formato==='feed'?1350:1920,feed=formato==='feed';
+  const cv=document.createElement('canvas');cv.width=W;cv.height=H;
+  const x=cv.getContext('2d');
+  const g=x.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,'#141414');g.addColorStop(.55,'#000');g.addColorStop(1,'#1a0d00');
+  x.fillStyle=g;x.fillRect(0,0,W,H);
+  const glow=(cx,cy,r,cor)=>{const rg=x.createRadialGradient(cx,cy,0,cx,cy,r);
+    rg.addColorStop(0,cor);rg.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=rg;
+    x.fillRect(cx-r,cy-r,r*2,r*2)};
+  glow(900,220,540,'rgba(255,106,0,.42)');glow(110,H-240,500,'rgba(255,149,0,.26)');
+  x.strokeStyle='rgba(255,255,255,.20)';x.lineWidth=3;
+  x.beginPath();x.roundRect(48,48,W-96,H-96,52);x.stroke();
+  const wrap=(texto,maxLargura)=>{const palavras=String(texto).split(' ');const linhas=[];let atual='';
+    palavras.forEach(pa=>{const teste=atual?atual+' '+pa:pa;
+      if(x.measureText(teste).width>maxLargura&&atual){linhas.push(atual);atual=pa}else atual=teste});
+    if(atual)linhas.push(atual);return linhas};
+  const desenhar=logo=>{
+    let y=feed?92:246; /* logo discreto no rodapé, sem roubar a cena */
+    x.textAlign='center';x.fillStyle='#fff';
+    x.font='300 '+(feed?92:112)+'px system-ui,-apple-system,Segoe UI,Roboto,sans-serif';
+    x.fillText('Treino feito! 💪',W/2,y+(feed?86:104));y+=feed?150:188;
+    x.fillStyle='#ff9500';x.font='600 '+(feed?46:52)+'px system-ui,sans-serif';
+    wrap(aluno.name.split(' ')[0]+' · '+lev.h.workoutName,880)
+      .forEach(l=>{x.fillText(l,W/2,y);y+=feed?56:62});
+    x.fillStyle='rgba(235,235,245,.8)';x.font='500 40px system-ui,sans-serif';
+    x.fillText(fmtDate(lev.h.date),W/2,y+6);y+=feed?64:78;
+    const stats=[[lev.h.minutes+' min','de treino'],
+      [lev.itens.length,lev.itens.length===1?'exercício':'exercícios'],
+      lev.series?[lev.series,'séries feitas']:[lev.total,'treinos no total']];
+    stats.forEach(([v,l],i)=>{const bx=104+i*304,bw=272,bh=feed?176:244;
+      x.fillStyle='rgba(255,255,255,.09)';
+      x.beginPath();x.roundRect(bx,y,bw,bh,38);x.fill();
+      x.strokeStyle='rgba(255,255,255,.28)';x.lineWidth=2;x.stroke();
+      x.fillStyle='#fff';x.font='300 '+(String(v).length>6?56:72)+'px system-ui,sans-serif';
+      x.fillText(String(v),bx+bw/2,y+(feed?88:118));
+      x.fillStyle='rgba(235,235,245,.75)';x.font='500 34px system-ui,sans-serif';
+      x.fillText(l,bx+bw/2,y+(feed?140:188))});
+    y+=feed?214:306;
+    const maxItens=feed?4:7;
+    x.textAlign='left';
+    lev.itens.slice(0,maxItens).forEach(i=>{
+      x.fillStyle='#ff9500';x.font='700 42px system-ui,sans-serif';
+      x.fillText('✓',128,y);
+      x.fillStyle='#fff';x.font='500 '+(feed?40:42)+'px system-ui,sans-serif';
+      let nome=i.name;
+      if(x.measureText(nome).width>524){while(x.measureText(nome+'…').width>524&&nome.length>4)nome=nome.slice(0,-1);
+        nome=nome.trim()+'…'}
+      x.fillText(nome,188,y);
+      x.textAlign='right';x.fillStyle='rgba(235,235,245,.85)';
+      x.font='600 '+(feed?38:40)+'px system-ui,sans-serif';
+      x.fillText((i.sets?(i.doneSets||i.sets)+'×'+i.reps+' ':'')+(i.load?i.load+' kg':''),952,y);
+      x.textAlign='left';y+=feed?62:88});
+    if(lev.itens.length>maxItens){x.fillStyle='rgba(235,235,245,.7)';
+      x.font='500 38px system-ui,sans-serif';
+      x.fillText('+ '+(lev.itens.length-maxItens)+' exercícios',188,y);y+=feed?58:80}
+    y+=feed?8:44;
+    const extras=[];
+    if(lev.seq>1)extras.push('🔥 '+lev.seq+' dias de sequência');
+    if(lev.semana>=3)extras.push('📅 Meta da semana batida');
+    if(lev.perda>0)extras.push('⚖ −'+String(lev.perda).replace('.',',')+' kg desde o início');
+    if(Number(lev.h.volume))extras.push('🏋 Volume '+Number(lev.h.volume).toLocaleString('pt-BR')+' kg');
+    if(extras.length){x.textAlign='center';x.fillStyle='#ffb020';
+      x.font='600 '+(feed?40:44)+'px system-ui,sans-serif';
+      wrap(extras.join('   ·   '),900).slice(0,2).forEach(l=>{x.fillText(l,W/2,y);y+=feed?52:66})}
+    x.textAlign='center';x.fillStyle='#fff';
+    x.font='italic 500 '+(feed?44:50)+'px system-ui,sans-serif';
+    y+=feed?18:52;
+    wrap('“'+frase.replace(/\s*[💪🙏✅]+$/,'')+'”',880).slice(0,3)
+      .forEach(l=>{x.fillText(l,W/2,y);y+=feed?56:72});
+    if(logo){const lw=168,lh=lw*logo.height/logo.width;
+      x.globalAlpha=.92;x.drawImage(logo,64,H-64-lh,lw,lh);x.globalAlpha=1}
+    x.fillStyle='#ff6a00';x.font='700 56px system-ui,sans-serif';
+    x.fillText('difit.vercel.app',W/2,H-(feed?128:168));
+    x.fillStyle='rgba(235,235,245,.8)';x.font='500 40px system-ui,sans-serif';
+    x.fillText('Personal monta. Aluno executa.',W/2+96,H-(feed?66:98));
+  };
+  return new Promise(res=>{
+    const img=new Image();
+    img.onload=()=>{desenhar(img);res(cv)};
+    img.onerror=()=>{desenhar(null);res(cv)};
+    img.src='logo-difit-horizontal.png?v=19';
+  });
+}
+window.postarInstagram=async(alunoId,histId,formato,fraseExtra)=>{
+  const aluno=userById(alunoId)||me();if(!aluno)return;
+  const hist=DB.history.filter(h=>h.alunoId===aluno.id);
+  const h=histId?hist.find(x=>x.id===histId):hist[hist.length-1];
+  if(!h){toast('Conclua um treino primeiro 💪');return}
+  formato=formato==='feed'?'feed':'stories';
+  const lev=levantamentoTreino(aluno,h);
+  const frase=fraseTreino(lev,fraseExtra||0);
+  const legenda=legendaInstagram(aluno,lev,frase);
+  toast('Gerando a arte do treino…');
+  const cv=await desenharArteTreino(aluno,lev,frase,formato);
+  const blob=await new Promise(r=>cv.toBlob(r,'image/png'));
+  const url=URL.createObjectURL(blob);
+  const nomeArq='difit-treino-'+formato+'.png';
+  const file=new File([blob],nomeArq,{type:'image/png'});
+  document.querySelector('.insta-sheet')?.remove();
+  const el=document.createElement('div');
+  el.className='install-sheet insta-sheet';
+  el.innerHTML=`<div class="share-card install-card cartao-card">
+    <button class="gif-close" aria-label="Fechar">✕</button>
+    <h3>📸 Postar no Instagram</h3>
+    <p class="sub">Arte pronta com o levantamento do treino. O Instagram não aceita postagem automática de fora: toque em <b>Compartilhar arte</b>, escolha o Instagram e cole a legenda — 2 toques.</p>
+    <img class="cartao-img ${formato==='feed'?'feed':''}" src="${url}" alt="Arte do treino para o Instagram">
+    <div class="row mt">
+      <button class="btn ${formato==='stories'?'lime':'ghost'}" data-formato="stories">📱 Stories</button>
+      <button class="btn ${formato==='feed'?'lime':'ghost'}" data-formato="feed">🖼 Feed</button>
+      <button class="btn ghost" data-frase>🔄 Outra frase</button>
+    </div>
+    <label>Legenda pronta</label>
+    <textarea class="legenda-box" readonly rows="7">${esc(legenda)}</textarea>
+    <button class="btn ghost mt" data-copiar>📋 Copiar legenda</button>
+    <button class="btn insta mt" data-share>↗ Compartilhar arte</button>
+    <a class="btn ghost mt" href="${url}" download="${nomeArq}">⬇ Baixar imagem</a>
+  </div>`;
+  el.addEventListener('click',e=>{if(e.target===el)el.remove()});
+  el.querySelector('.gif-close').onclick=()=>el.remove();
+  el.querySelectorAll('[data-formato]').forEach(b=>b.onclick=()=>{
+    if(b.dataset.formato!==formato){el.remove();postarInstagram(alunoId,h.id,b.dataset.formato,fraseExtra||0)}});
+  el.querySelector('[data-frase]').onclick=()=>{el.remove();
+    postarInstagram(alunoId,h.id,formato,(fraseExtra||0)+1)};
+  el.querySelector('[data-copiar]').onclick=async()=>{
+    const ta=el.querySelector('.legenda-box');
+    try{await navigator.clipboard.writeText(legenda);toast('Legenda copiada ✓ Cole no Instagram')}
+    catch(e){ta.focus();ta.select();
+      try{document.execCommand('copy');toast('Legenda copiada ✓ Cole no Instagram')}
+      catch(e2){toast('Selecione o texto e copie 📋')}}};
+  el.querySelector('[data-share]').onclick=async()=>{
+    try{
+      if(navigator.canShare&&navigator.canShare({files:[file]}))
+        await navigator.share({files:[file],title:'Meu treino no DiFit',text:legenda});
+      else if(navigator.share)await navigator.share({title:'Meu treino no DiFit',text:legenda,url:APP_URL});
+      else toast('Use “Baixar imagem” e poste no Instagram 📸');
+    }catch(e){if(e&&e.name!=='AbortError')toast('Não consegui compartilhar; baixe a imagem 📸')}
+  };
+  document.body.appendChild(el);
+};
 window.convidarAmigo=()=>{
   const u=me();
   const texto=u&&u.role==='personal'
@@ -1694,12 +2209,14 @@ function celebracaoTreino(alunoId,workoutName,minutes,volume){
       <div class="stat"><b>${c.semana}/3</b><span>meta da semana</span></div>
     </div>
     ${c.medalhas.length?`<p class="sub mt">${esc(c.medalhas[c.medalhas.length-1])}</p>`:''}
-    <button class="btn lime mt" data-cartao>🏆 Compartilhar conquista</button>
+    <button class="btn insta mt" data-insta>📸 Postar no Instagram</button>
+    <button class="btn ghost mt" data-cartao>🏆 Compartilhar conquista</button>
     <button class="btn ghost mt" data-ok>Ver meu progresso</button>
   </div>`;
   el.addEventListener('click',e=>{if(e.target===el)el.remove()});
   el.querySelector('[data-ok]').onclick=()=>el.remove();
   el.querySelector('[data-cartao]').onclick=()=>{el.remove();cartaoConquista(alunoId,'treino')};
+  el.querySelector('[data-insta]').onclick=()=>{el.remove();postarInstagram(alunoId)};
   document.body.appendChild(el);
   try{navigator.vibrate&&navigator.vibrate([80,60,160])}catch(e){}
 }
@@ -1736,13 +2253,15 @@ function vProgresso(u){
   </div>
   ${conquistas(alunoId).medalhas.length?`<div class="card mt"><h3>🏅 Conquistas</h3>
     <div class="medalhas">${conquistas(alunoId).medalhas.map(m=>`<span class="medalha">${esc(m)}</span>`).join('')}</div></div>`:''}
+  ${hist.length?`<button class="btn insta mt" onclick="postarInstagram('${alunoId}')">📸 Postar treino no Instagram</button>`:''}
   <button class="btn lime mt" onclick="cartaoConquista('${alunoId}','evolucao')">🏆 Compartilhar conquista</button>
   <button class="btn ghost mt" onclick="convidarAmigo()">👥 Convidar um amigo para treinar</button>
   <div class="card mt"><h3>⚖ Peso</h3>${chart(meas.map(m=>({d:m.date,v:m.weight})),'Gráfico de peso')}</div>
   <div class="card"><h3>🏋 Volume por treino</h3>${chart(hist.map(h=>({d:h.date,v:h.volume})),'Gráfico de volume')}</div>
   <h2>Histórico</h2>
   ${[...hist].reverse().map(h=>`<div class="item"><div class="avatar teal">✓</div>
-    <div class="grow"><h3>${esc(h.workoutName)}</h3><small>${fmtDate(h.date)} · ${h.minutes} min · volume ${Number(h.volume).toLocaleString('pt-BR')} kg</small></div></div>`).join('')
+    <div class="grow"><h3>${esc(h.workoutName)}</h3><small>${fmtDate(h.date)} · ${h.minutes} min · volume ${Number(h.volume).toLocaleString('pt-BR')} kg</small></div>
+    <button class="hist-share" onclick="postarInstagram('${alunoId}','${h.id}')" aria-label="Postar este treino no Instagram" title="Postar no Instagram">📸</button></div>`).join('')
     ||'<div class="card empty">Nenhum treino registrado ainda.</div>'}
   <button class="btn ghost" onclick="go('medidas')">＋ Registrar medidas</button>`;
 }
@@ -1810,7 +2329,7 @@ function vAlunos(u){
   :`<button class="btn lime" onclick="alunoFormOpen=true;render()">＋ Cadastrar aluno</button>`}
   <button class="btn ghost mt" onclick="invite()">Convidar aluno por link</button>
   <button class="btn ghost mt" onclick="go('solicitacoes')">🌱 Solicitações de avaliação inicial${solicitacoesPendentes().length?' ('+solicitacoesPendentes().length+' pendente'+(solicitacoesPendentes().length>1?'s':'')+')':''}</button>
-  <div class="demo">Nesta versão os dados ficam <b>neste aparelho</b>. Para você e os alunos usarem em aparelhos diferentes compartilhando tudo, será preciso ligar um servidor depois.</div>`;
+  ${backendAtivo()?'<div class="demo">✓ <b>Servidor ligado:</b> alunos, treinos e cobranças sincronizam entre os aparelhos.</div>':'<div class="demo">Nesta versão os dados ficam <b>neste aparelho</b>. Para você e os alunos usarem em aparelhos diferentes compartilhando tudo, será preciso ligar um servidor depois.</div>'}`;
 }
 window.createAluno=()=>{
   const name=$('#na-name').value.trim(),email=$('#na-email').value.trim().toLowerCase(),pass=$('#na-pass').value;
@@ -2012,7 +2531,7 @@ function vFinanceiro(u){
     <h2>🗂 Comprovantes por aluno / período / data</h2>
     <div class="card"><h3>Pasta do Drive: ${DRIVE_PASTA}</h3>
       <p class="sub" style="margin:8px 0 0">Cada comprovante fica organizado em <b>aluno → período (ano-mês) → arquivo com a data</b>, pronto para a pasta do Google Drive.</p>
-      <p class="sub" style="margin:8px 0 0">⚠ Sem servidor, o DiFit <b>não grava sozinho no seu Drive</b>: baixe o zip já organizado em pastas e guarde no Drive, ou compartilhe direto para o aplicativo do Drive. Quando houver login Google/backend, o envio será direto para essa mesma estrutura.</p>
+      ${backendAtivo()?'<p class="sub" style="margin:8px 0 0">✓ <b>Servidor ligado:</b> cada comprovante enviado pelo aluno é arquivado direto no seu Google Drive, nessa estrutura. O zip abaixo continua como cópia de segurança.</p>':'<p class="sub" style="margin:8px 0 0">⚠ Sem servidor, o DiFit <b>não grava sozinho no seu Drive</b>: baixe o zip já organizado em pastas e guarde no Drive, ou compartilhe direto para o aplicativo do Drive. Quando houver login Google/backend, o envio será direto para essa mesma estrutura.</p>'}
       <button class="btn lime mt" onclick="exportReceipts(false)">⬇ Baixar comprovantes organizados (.zip)</button>
       <button class="btn ghost mt" onclick="exportReceipts(true)">Compartilhar para o Drive</button></div>
     ${receiptsTreeHTML()}
@@ -2036,7 +2555,7 @@ function vFinanceiro(u){
   ${list.map(c=>chargeCard(c,u)).join('')||'<div class="card empty">Nenhuma cobrança.</div>'}
   <h2>Histórico de pagamentos</h2>
   ${list.filter(c=>c.status==='pago').map(c=>chargeCard(c,u)).join('')||'<div class="card empty">Nenhum pagamento aprovado ainda.</div>'}
-  <div class="demo">O comprovante fica guardado <b>neste aparelho</b> nesta versão, organizado por aluno, período e data para o personal exportar para a pasta do Drive. Para ele ver no aparelho dele, será preciso o servidor depois.</div>`;
+  ${backendAtivo()?'<div class="demo">✓ O comprovante enviado chega ao personal e fica arquivado no Drive dele, por aluno, período e data.</div>':'<div class="demo">O comprovante fica guardado <b>neste aparelho</b> nesta versão, organizado por aluno, período e data para o personal exportar para a pasta do Drive. Para ele ver no aparelho dele, será preciso o servidor depois.</div>'}`;
 }
 window.savePix=()=>{
   const u=me();if(!u||u.role!=='personal')return;
@@ -2132,8 +2651,8 @@ window.rejectCharge=id=>{
 window.viewReceipt=async id=>{
   const c=DB.charges.find(x=>x.id===id);
   if(!c||!c.receipt){toast('Sem comprovante nesta cobrança');return}
-  const blob=await receiptGet(c.receipt.id);
-  if(!blob){toast('Comprovante não está neste aparelho (versão local)');return}
+  const blob=await receiptGet(c.receipt.id)||await baixarComprovanteServidor(c);
+  if(!blob){toast(backendAtivo()?'Não consegui baixar o comprovante do servidor':'Comprovante não está neste aparelho (versão local)');return}
   const url=URL.createObjectURL(blob);
   let m=document.querySelector('#receipt-modal');if(m)m.remove();
   m=document.createElement('div');m.id='receipt-modal';m.className='gif-modal';
@@ -2173,7 +2692,7 @@ function payModal(u){
     <label>Comprovante (imagem ou PDF)</label>
     <input type="file" accept="image/*,application/pdf" onchange="sendReceipt(this,'${c.id}')">
     ${c.receipt?`<button class="btn ghost mt" onclick="viewReceipt('${c.id}')">Ver comprovante já enviado</button>`:''}
-    <div class="demo">O comprovante fica guardado <b>neste aparelho</b> nesta versão, organizado por aluno, período e data para a pasta do Drive do personal, até o servidor ligar personal e alunos.</div>`
+    ${backendAtivo()?'<div class="demo">✓ Ao enviar, o comprovante chega ao personal e é arquivado no Drive dele, por aluno, período e data.</div>':'<div class="demo">O comprovante fica guardado <b>neste aparelho</b> nesta versão, organizado por aluno, período e data para a pasta do Drive do personal, até o servidor ligar personal e alunos.</div>'}`
     :`<div class="demo">O personal ainda não cadastrou a chave Pix. Fale com ele nas mensagens.</div>
       <button class="btn ghost mt" onclick="payChargeId='';go('chat')">💬 Falar com o personal</button>`}
   </div></div>`;
@@ -2217,6 +2736,7 @@ window.sendReceipt=async(input,chargeId)=>{
         ' para '+(parsed.recipient||personal.pixName||personal.name)+' em '+fmtDate(parsed.date)+
         (parsed.time?' às '+parsed.time:'')+'. '+c.desc+' baixada e acesso liberado até '+fmtDate(validUntil)+
         '. É leitura do comprovante, sem consulta ao banco — confira no seu banco quando puder.');
+      await enviarComprovanteServidor(c,file);
       payChargeId='';save();view=u.blocked?'bloqueado':'financeiro';render();
       toast(u.blocked?'Pagamento reconhecido ✓ Ainda há cobrança vencida em aberto'
         :'Pagamento reconhecido ✓ Acesso liberado até '+fmtDate(validUntil));
@@ -2227,6 +2747,7 @@ window.sendReceipt=async(input,chargeId)=>{
       (parsed.value!==null?money(parsed.value):'não reconhecido')+', destino '+(parsed.recipient||'não reconhecido')+
       ', data '+(parsed.date?fmtDate(parsed.date):'não reconhecida')+'. '+
       (c.receiptCheck.divergences.length?'Divergências: '+c.receiptCheck.divergences.join('; ')+'. Pode conferir no Financeiro?':'Aguardando sua aprovação.'));
+    await enviarComprovanteServidor(c,file);
     payChargeId='';save();view='financeiro';render();
     toast('Comprovante enviado ✓ Aguardando aprovação do personal');
     return;
@@ -2236,7 +2757,8 @@ window.sendReceipt=async(input,chargeId)=>{
     divergences:['Não foi possível ler o comprovante automaticamente ('+readError+'). Aprovação manual necessária.'],
     text:'',autoApproved:false};
   notify(u.personalId,'Enviei o comprovante de '+c.desc+' ('+money(c.value)+'). A leitura automática não conseguiu ler; pode aprovar no Financeiro?');
-  payChargeId='';save();view='financeiro';render();
+  await enviarComprovanteServidor(c,file);
+    payChargeId='';save();view='financeiro';render();
   toast('Comprovante enviado ✓ Leitura automática não conseguiu; o personal vai conferir');
 };
 
@@ -2274,16 +2796,25 @@ function vMais(u){
     <label>Senha atual</label>${passField('my-pass-now','Sua senha atual','current-password')}
     <label>Nova senha</label>${passField('my-pass-new','6+ letras','new-password')}
     <button class="btn ghost mt" onclick="changeMyPass()">Trocar minha senha</button></div>
-  <div class="demo">Os dados ficam <b>neste aparelho</b> nesta versão (sem servidor). Para personal e alunos compartilharem em aparelhos diferentes, será preciso ligar um backend depois.</div>
+  ${syncCardHTML(u)}
   <button class="item" onclick="toggleTheme()"><div class="avatar">${theme==='dark'?'☀':'☾'}</div><div class="grow"><h3>Tema ${theme==='dark'?'claro':'escuro'}</h3><small>Liquid glass nos dois</small></div><span>›</span></button>
   <div class="demo">Animações dos exercícios: Exercise data by <a href="https://repdb.co" rel="nofollow" target="_blank" style="color:var(--accent);font-weight:600">RepDB (repdb.co)</a></div>
   <button class="btn danger mt" onclick="logout()">Sair da conta</button>`;
 }
-window.changeMyPass=()=>{
+window.changeMyPass=async()=>{
   const u=me();
-  if($('#my-pass-now').value!==u.pass){toast('Senha atual incorreta');return}
-  const pass=$('#my-pass-new').value;
+  const atual=$('#my-pass-now').value, pass=$('#my-pass-new').value;
   if(pass.length<6){toast('Nova senha com 6+ letras');return}
+  if(backendAtivo()&&backendToken){
+    try{
+      const resp=await apiBackend('trocarSenha',{atual,nova:pass});
+      if(!resp.ok){toast(resp.erro||'Não consegui trocar a senha');return}
+      u.pass=SYNC.MARCA_SENHA;u.passRequestAt=0;
+      localStorage.setItem('difit-db',JSON.stringify(DB));
+      render();toast('Senha trocada ✓');return;
+    }catch(e){toast('Sem conexão: a senha não foi trocada. Tente com internet.');return}
+  }
+  if(atual!==u.pass){toast('Senha atual incorreta');return}
   u.pass=pass;u.passRequestAt=0;save();render();toast('Senha trocada ✓');
 };
 /* ---------- Instalar aplicativo em 2 cliques ----------
@@ -2504,3 +3035,5 @@ if('serviceWorker' in navigator&&location.protocol.startsWith('http')){
 }
 render();
 novidadesSeNovaVersao();
+/* Servidor ligado e sessão salva: sincroniza ao abrir. */
+if(backendAtivo()&&backendToken&&session)agendarSincronizacao(800);

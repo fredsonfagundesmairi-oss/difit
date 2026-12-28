@@ -747,3 +747,13 @@ animation:rise .3s ease}
 .update-banner button{flex:0 0 auto;border:0;border-radius:999px;padding:11px 16px;
 background:#fff;color:#d64f00;font-weight:700}
 html[data-theme=light] .update-banner{color:#7a3200}
+/* postar treino no Instagram */
+.btn.insta{background:linear-gradient(135deg,#f9a826 0%,#f2542d 38%,#d62976 68%,#7b2ff7 100%);color:#fff;border-color:transparent}
+html[data-theme=light] .btn.insta{background:linear-gradient(135deg,#f9a826 0%,#f2542d 38%,#d62976 68%,#7b2ff7 100%);color:#fff}
+.cartao-img.feed{width:min(330px,84vw);aspect-ratio:4/5}
+.legenda-box{width:100%;margin-top:6px;padding:12px 14px;border-radius:16px;text-align:left;
+font:inherit;font-size:13.5px;line-height:1.5;color:var(--ink);background:var(--card2);
+border:1px solid var(--edge);resize:vertical;box-sizing:border-box}
+.hist-share{flex:0 0 auto;width:42px;height:42px;border-radius:14px;border:1px solid var(--edge);
+background:var(--card2);font-size:19px;cursor:pointer}
+.hist-share:active{transform:scale(.95)}

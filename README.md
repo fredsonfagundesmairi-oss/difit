@@ -26,8 +26,8 @@ cobranças e mensagens.
 - **Comprovantes por aluno/período/data:** cada comprovante é organizado em
   `DiFit — Comprovantes / aluno / período (ano-mês) / aluno_período_data_valor`
   e o personal baixa um zip já com essas pastas (ou compartilha para o Drive)
-  no Financeiro. Sem servidor, o app não grava sozinho no Google Drive; com
-  backend/login Google, o envio direto usa esse mesmo caminho.
+  no Financeiro. Com o servidor ligado, o comprovante enviado pelo aluno
+  é arquivado direto no Drive do personal, nessa mesma estrutura.
 - **Contato direto com dados ocultos:** botões “Falar no WhatsApp” e
   “Enviar e-mail” (entrada e tela Mais) abrem direto, sem mostrar número
   nem e-mail escritos na tela.
@@ -67,12 +67,26 @@ cobranças e mensagens.
   medalhas e frase motivacional do dia no início do aluno; ao concluir o
   treino, celebração com confetes e **cartão de conquista** em imagem
   1080×1920 (stories) gerado no aparelho com a marca DiFit e o link, para
-  compartilhar/baixar e postar no Instagram/WhatsApp; botão **Convidar um
+  compartilhar/baixar e postar no Instagram/WhatsApp; **Postar treino no
+  Instagram** (ao concluir, no Progresso e em cada treino do histórico):
+  arte stories 1080×1920 ou feed 1080×1350 com o levantamento do treino
+  (exercícios, séries, duração, sequência/evolução), frase motivacional
+  variada, logo DiFit discreto no rodapé, legenda pronta para copiar e
+  compartilhamento nativo — o Instagram não aceita postagem automática
+  de fora, então é compartilhar a arte e colar a legenda (2 toques);
+  botão **Convidar um
   amigo** (início, progresso e tela Mais) com texto pronto e link.
 - Contas de teste: `personal@difit.app` e `aluno@difit.app`, senha `difit123`.
 
-**Limite desta versão:** os dados (inclusive comprovantes) ficam neste aparelho,
-sem servidor. Para personal e alunos compartilharem em aparelhos diferentes,
-será preciso ligar um backend depois.
+**Servidor entre aparelhos (v18):** com a URL do Apps Script em
+`BACKEND_URL` (topo do `app.js`), contas, treinos, histórico, medidas,
+mensagens, cobranças, comprovantes (arquivo no Drive por
+aluno/período/data), avaliações e pedidos de senha sincronizam entre
+os aparelhos — backend em `../backend/Codigo.gs`, instalação em
+`../backend/INSTALACAO.md` (conta Google do dono, sem conta nova e
+sem custo; mesmo padrão do Tesouraria IPVP 2.0). Sem a URL, ou sem
+internet, o app continua neste aparelho e sincroniza quando der.
+Migração dos dados locais: Mais → Servidor e sincronização → enviar
+dados deste aparelho (não duplica; contas de teste não migram).
 
 Animações dos exercícios: Exercise data by [RepDB (repdb.co)](https://repdb.co).
