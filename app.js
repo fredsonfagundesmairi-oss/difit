@@ -14,8 +14,10 @@
       versão + service worker novo assume e a página recarrega) e mostra
       a telinha de novidades uma vez por versão. Nunca publicar versão
       nova sem os tópicos e sem subir o version.json. */
-const APP_VERSION='20';
+const APP_VERSION='21';
 const NOVIDADES_ATUALIZACAO=[
+ 'Nova logo do DiFit — o D com a silhueta laranja — na entrada, na barra superior, no ícone do aplicativo e nas artes de conquista e do Instagram.',
+ 'A logo se adapta ao tema: D branco no escuro, D preto no claro. Todo o resto continua como estava.',
  'Ao adicionar um exercício à ficha, o personal já define séries, repetições, carga (kg), descanso e observação — e pode editar depois na ficha.',
  'Na execução, o aluno registra em cada série as repetições feitas e a carga usada; isso alimenta o progresso e o levantamento do Instagram.',
  'Novo: postar o treino no Instagram direto do DiFit — arte pronta com o levantamento do treino, frase motivacional e legenda para copiar, em 2 toques.',
@@ -886,7 +888,8 @@ const ICONS={
  progresso:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg>',
  mais:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg>'};
 
-function logo(){return `<div class="logo"><img class="logo-img" src="logo-difit-horizontal.png?v=20" alt="DiFit Personal Trainer"></div>`}
+const logoHorizontalSrc=()=>'logo-difit-horizontal'+(theme==='light'?'-clara':'')+'.png?v=21';
+function logo(){return `<div class="logo"><img class="logo-img" src="${logoHorizontalSrc()}" alt="DiFit Personal Trainer"></div>`}
 function nav(){
   const items=[['inicio','Início'],['treinos','Treinos'],['exercicios','Exercícios'],['progresso','Progresso'],['mais','Mais']];
   return `<nav class="nav">${items.map(([v,l])=>`<button class="${view===v?'on':''}" onclick="go('${v}')">${ICONS[v]}${l}</button>`).join('')}</nav>`;
@@ -1007,7 +1010,7 @@ window.openSideMenu=()=>{
   el.className='side-menu-overlay';
   el.innerHTML=`<aside class="side-menu" role="dialog" aria-label="Menu do DiFit">
     <div class="side-head">
-      <img class="side-logo" src="logo-difit-horizontal.png?v=20" alt="DiFit Personal Trainer">
+      <img class="side-logo" src="${logoHorizontalSrc()}" alt="DiFit Personal Trainer">
       <button class="gif-close side-close" aria-label="Fechar menu">✕</button>
     </div>
     <div class="side-profile">
@@ -1522,7 +1525,7 @@ function renderAuth(){
   const cadastro=authMode==='cadastro';
   $('#app').innerHTML=`<main class="screen auth-screen">
     <div class="auth-top">
-      <img class="auth-logo" src="logo-difit-horizontal.png?v=20" alt="DiFit Personal Trainer">
+      <img class="auth-logo" src="${logoHorizontalSrc()}" alt="DiFit Personal Trainer">
       <div class="auth-top-btns">${shareBtn()}<button class="theme-btn" onclick="toggleTheme()" aria-label="Alternar tema">${theme==='dark'?'☀':'☾'}</button></div>
     </div>
     <p class="auth-tag">Seu treino, simples de seguir.</p>
@@ -2001,36 +2004,37 @@ function desenharCartao(aluno,tipo){
       [c.semana,[c.semana===1?'treino':'treinos','esta semana']],
       [c.total,['treinos','no total']]];
   const desenhar=logo=>{
-    if(logo)x.drawImage(logo,340,120,400,400*logo.height/logo.width);
+    x.textAlign='center';x.font='150px system-ui,sans-serif';x.fillText('🏆',540,300);
     x.textAlign='center';x.fillStyle='#fff';
     x.font='300 118px system-ui,-apple-system,Segoe UI,Roboto,sans-serif';
-    titulo.split('\n').forEach((l,i)=>x.fillText(l,540,700+i*132));
+    titulo.split('\n').forEach((l,i)=>x.fillText(l,540,470+i*132));
     x.fillStyle='#ff9500';x.font='600 54px system-ui,sans-serif';
-    x.fillText(aluno.name.split(' ')[0]+(ultimo&&tipo==='treino'?' · '+ultimo.workoutName:''),540,1010);
+    x.fillText(aluno.name.split(' ')[0]+(ultimo&&tipo==='treino'?' · '+ultimo.workoutName:''),540,730);
     stats.forEach(([v,l],i)=>{
       const bx=110+i*300;
       x.fillStyle='rgba(255,255,255,.09)';
-      x.beginPath();x.roundRect(bx,1100,260,240,40);x.fill();
+      x.beginPath();x.roundRect(bx,820,260,240,40);x.fill();
       x.strokeStyle='rgba(255,255,255,.28)';x.lineWidth=2;x.stroke();
       x.fillStyle='#fff';
       x.font='300 '+(String(v).length>6?54:76)+'px system-ui,sans-serif';
-      x.fillText(String(v),bx+130,1205);
+      x.fillText(String(v),bx+130,925);
       x.fillStyle='rgba(235,235,245,.75)';x.font='500 34px system-ui,sans-serif';
-      (Array.isArray(l)?l:[l]).forEach((linha,li)=>x.fillText(linha,bx+130,1262+li*40));
+      (Array.isArray(l)?l:[l]).forEach((linha,li)=>x.fillText(linha,bx+130,982+li*40));
     });
     x.fillStyle='#fff';x.font='italic 500 46px system-ui,sans-serif';
-    x.fillText('“Constância vence motivação.”',540,1480);
+    x.fillText('“Constância vence motivação.”',540,1210);
+    if(logo){const lw=280,lh=lw*logo.height/logo.width;x.globalAlpha=.95;x.drawImage(logo,(1080-lw)/2,1330,lw,lh);x.globalAlpha=1}
     x.fillStyle='#ff6a00';x.font='700 58px system-ui,sans-serif';
-    x.fillText('difit.vercel.app',540,1660);
+    x.fillText('difit.vercel.app',540,1560);
     x.fillStyle='rgba(235,235,245,.8)';x.font='500 40px system-ui,sans-serif';
-    x.fillText('Personal monta. Aluno executa.',540,1730);
-    x.fillText('Toque em “Quero começar” e venha treinar!',540,1795);
+    x.fillText('Personal monta. Aluno executa.',540,1635);
+    x.fillText('Toque em “Quero começar” e venha treinar!',540,1705);
   };
   return new Promise(res=>{
     const img=new Image();
     img.onload=()=>{desenhar(img);res(cv)};
     img.onerror=()=>{desenhar(null);res(cv)};
-    img.src='logo-difit.png?v=20';
+    img.src='logo-difit-horizontal.png?v=21';
   });
 }
 window.cartaoConquista=async(alunoId,tipo)=>{
@@ -2205,7 +2209,7 @@ function desenharArteTreino(aluno,lev,frase,formato){
     const img=new Image();
     img.onload=()=>{desenhar(img);res(cv)};
     img.onerror=()=>{desenhar(null);res(cv)};
-    img.src='logo-difit-horizontal.png?v=20';
+    img.src='logo-difit-horizontal.png?v=21';
   });
 }
 window.postarInstagram=async(alunoId,histId,formato,fraseExtra)=>{

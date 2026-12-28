@@ -31,6 +31,11 @@ cobranças e mensagens.
 - **Contato direto com dados ocultos:** botões “Falar no WhatsApp” e
   “Enviar e-mail” (entrada e tela Mais) abrem direto, sem mostrar número
   nem e-mail escritos na tela.
+- **Nova logo do DiFit (v21):** D com silhueta feminina laranja levantando
+  barra — horizontal na entrada e na barra superior (D branco no tema
+  escuro, D preto no claro branco gelo), só o símbolo com fundo preto no
+  ícone do aplicativo (512/192/180/favicon) e logo discreta no rodapé das
+  artes de conquista e do Instagram.
 - **Barra superior com busca rápida e menu ☰:** nas telas internas, logo
   horizontal pequeno, lupa de busca rápida (exercícios, alunos para o
   personal, treinos/fichas e telas do app, sem precisar de acento) e as

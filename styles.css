@@ -486,7 +486,8 @@ html[data-theme=light] .share-sheet{background:rgba(24,48,72,.24)}
 .novidades-sheet{position:fixed;inset:0;z-index:90;display:grid;place-items:end center;
 padding:16px;background:rgba(0,0,0,.32);
 backdrop-filter:blur(8px) saturate(180%);-webkit-backdrop-filter:blur(8px) saturate(180%)}
-.novidades-card{animation:rise .3s ease}
+.novidades-card{animation:rise .3s ease;max-height:88dvh;overflow-y:auto}
+.novidades-card [data-ok]{position:sticky;bottom:0}
 .novidades-list{margin:0 0 6px;padding:0;list-style:none}
 .novidades-list li{position:relative;padding:7px 0 7px 22px;line-height:1.45}
 .novidades-list li::before{content:'';position:absolute;left:2px;top:15px;width:8px;height:8px;
