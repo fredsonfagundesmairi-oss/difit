@@ -13,13 +13,28 @@ cobranças e mensagens.
   libera o acesso pelo período correspondente; se divergir, cai para aprovação
   manual do personal (que pode desligar a liberação automática). É leitura do
   comprovante, **sem consulta ao banco** — não é confirmação bancária.
+- **Atualização forçada com novidades (regra de toda versão):** ao abrir ou
+  voltar ao app, ele procura versão nova, atualiza sozinho e mostra uma
+  telinha pequena dizendo o que atualizou, em tópicos, uma vez por versão.
+  Quem publicar versão nova precisa subir `APP_VERSION`, o cache do `sw.js`
+  e o `?v=N` juntos e preencher `NOVIDADES_ATUALIZACAO` no `app.js`.
+- **Comprovantes por aluno/período/data:** cada comprovante é organizado em
+  `DiFit — Comprovantes / aluno / período (ano-mês) / aluno_período_data_valor`
+  e o personal baixa um zip já com essas pastas (ou compartilha para o Drive)
+  no Financeiro. Sem servidor, o app não grava sozinho no Google Drive; com
+  backend/login Google, o envio direto usa esse mesmo caminho.
+- **Contato direto com dados ocultos:** botões “Falar no WhatsApp” e
+  “Enviar e-mail” (entrada e tela Mais) abrem direto, sem mostrar número
+  nem e-mail escritos na tela.
 - Música para treino (rádios de academia e evangélicas, com filtro), botão
   Compartilhar (compartilhamento nativo ou copiar link/WhatsApp), animações
   dos exercícios, temas escuro (black) e claro (branco gelo com laranjas),
   liquid glass bem transparente.
-- Abra o link publicado no navegador do celular. Para instalar: no iPhone
-  (Safari), Compartilhar → Adicionar à Tela de Início. No Android (Chrome),
-  menu → Instalar aplicativo / Adicionar à tela inicial.
+- **Instalar em 2 cliques:** botão “Instalar aplicativo” na tela de entrada e
+  na tela Mais. No Android/Chrome abre o prompt nativo de instalação; no
+  iPhone/Safari (a Apple não permite instalar por botão) abre uma folha curta
+  com os 2 passos (Compartilhar → Adicionar à Tela de Início). Já instalado,
+  o botão mostra “Aplicativo instalado”.
 - Contas de teste: `personal@difit.app` e `aluno@difit.app`, senha `difit123`.
 
 **Limite desta versão:** os dados (inclusive comprovantes) ficam neste aparelho,

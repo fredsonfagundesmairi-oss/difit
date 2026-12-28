@@ -1,6 +1,25 @@
 'use strict';
 /* DiFit — personal administrador + alunos. Dados locais neste aparelho;
-   para aparelhos diferentes compartilharem, será preciso backend depois. */
+   para aparelhos diferentes compartilharem, será preciso backend depois.
+
+   REGRA DE ATUALIZAÇÃO (pedido do Fredson, vale para TODA versão nova):
+   1) subir APP_VERSION, o cache do sw.js (difit-vN) e o ?v=N juntos;
+   2) preencher NOVIDADES_ATUALIZACAO com o que mudou, em tópicos curtos;
+   3) o app força a atualização sozinho ao abrir/voltar (service worker
+      novo assume e a página recarrega) e mostra a telinha de novidades
+      uma vez por versão. Nunca publicar versão nova sem os tópicos. */
+const APP_VERSION='12';
+const NOVIDADES_ATUALIZACAO=[
+ 'Atualização automática: o DiFit agora se atualiza sozinho ao abrir e avisa o que mudou.',
+ 'Contato rápido: botões para falar no WhatsApp e enviar e-mail, na entrada e na tela Mais.',
+ 'Comprovantes organizados por aluno, período e data, prontos para baixar e guardar na pasta do Drive.',
+ 'Instalar em 2 cliques: botão “Instalar aplicativo” na entrada e na tela Mais.',
+ 'Tudo o que já existia continua: treinos, Pix com comprovante, música e compartilhar.'
+];
+/* Contato de suporte: os dados NÃO aparecem escritos na tela,
+   só os botões que abrem direto. */
+const CONTATO_WHATS='https://wa.me/5574999679797';
+const CONTATO_EMAIL='mailto:abdosmairi@hotmail.com';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Math.random().toString(36).slice(2,9);
@@ -44,6 +63,7 @@ function seed(){
              {id:'c3',alunoId:aluno2.id,desc:'Mensalidade janeiro',value:180,due:'2027-01-05',paid:false,status:'pendente'}],
     customExercises:[]};
 }
+const JA_USAVA=!!(localStorage.getItem('difit-db')||localStorage.getItem('difit-session'));
 let DB;
 try{DB=JSON.parse(localStorage.getItem('difit-db'))||seed()}catch(e){DB=seed()}
 const save=()=>localStorage.setItem('difit-db',JSON.stringify(DB));
@@ -135,6 +155,145 @@ async function receiptGet(id){
 }
 async function receiptDelete(id){
   try{const db=await idbOpen();db.transaction('files','readwrite').objectStore('files').delete(id)}catch(e){}
+}
+
+/* ---------- Comprovantes organizados p/ pasta do Drive ----------
+   Estrutura pedida: DiFit — Comprovantes / aluno / período / data.
+   Nesta versão local (sem servidor) o app NÃO grava sozinho no
+   Google Drive do personal: ele organiza, padroniza o nome do
+   arquivo e exporta um zip já com as pastas aluno/período para o
+   personal guardar no Drive (baixar ou compartilhar para o Drive).
+   Quando houver backend/login Google, o envio direto usa exatamente
+   driveReceiptPath() como destino (Drive API: criar as pastas
+   aluno/período dentro de DRIVE_PASTA e subir o arquivo com esse
+   nome), sem mudar a organização. */
+const DRIVE_PASTA='DiFit — Comprovantes';
+const slugNome=t=>String(t||'aluno').normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+  .replace(/[^A-Za-z0-9]+/g,'-').replace(/^-+|-+$/g,'')||'aluno';
+const receiptPeriodo=c=>(c.due||'').slice(0,7)||
+  new Date(c.receipt?.at||Date.now()).toISOString().slice(0,7);
+const receiptData=c=>(c.receiptCheck&&c.receiptCheck.date)||
+  new Date(c.paidAt||c.receipt?.at||Date.now()).toISOString().slice(0,10);
+const receiptExt=c=>{
+  const t=c.receipt?.type||'';
+  if(t==='application/pdf')return '.pdf';
+  if(t==='image/png')return '.png';
+  if(t==='image/webp')return '.webp';
+  const m=/\.[A-Za-z0-9]{2,5}$/.exec(c.receipt?.name||'');
+  return m?m[0].toLowerCase():'.jpg';
+};
+const receiptFileName=c=>{
+  const a=userById(c.alunoId);
+  const valor=Number(c.value||0).toFixed(2).replace('.',',');
+  return `${slugNome(a?.name)}_${receiptPeriodo(c)}_${receiptData(c)}_R$${valor}${receiptExt(c)}`;
+};
+const driveReceiptPath=c=>{
+  const a=userById(c.alunoId);
+  return `${DRIVE_PASTA}/${a?.name||'Aluno'}/${receiptPeriodo(c)}/${receiptFileName(c)}`;
+};
+function organizedReceipts(){
+  const ids=new Set(myAlunos().map(a=>a.id));
+  return DB.charges.filter(c=>c.receipt&&ids.has(c.alunoId))
+    .sort((x,y)=>driveReceiptPath(x).localeCompare(driveReceiptPath(y),'pt-BR'));
+}
+/* Zip simples (sem compressão) gerado no aparelho, pastas de verdade. */
+const CRC_TABLE=(()=>{const t=[];for(let n=0;n<256;n++){let c=n;
+  for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+const crc32=buf=>{let c=0xFFFFFFFF;
+  for(let i=0;i<buf.length;i++)c=CRC_TABLE[(c^buf[i])&0xFF]^(c>>>8);
+  return (c^0xFFFFFFFF)>>>0};
+function makeZip(files){ /* files: [{path, data:Uint8Array, date:Date}] */
+  const enc=new TextEncoder(),chunks=[],central=[];let offset=0;
+  const dos=d=>{const t=d instanceof Date?d:new Date();
+    return {time:(t.getHours()<<11)|(t.getMinutes()<<5)|Math.floor(t.getSeconds()/2),
+      date:((Math.max(1980,t.getFullYear())-1980)<<9)|((t.getMonth()+1)<<5)|t.getDate()}};
+  for(const f of files){
+    const name=enc.encode(f.path),crc=crc32(f.data),{time,date}=dos(f.date);
+    const h=new DataView(new ArrayBuffer(30));
+    h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);
+    h.setUint16(6,0x0800,true); /* UTF-8 */
+    h.setUint16(8,0,true);h.setUint16(10,time,true);h.setUint16(12,date,true);
+    h.setUint32(14,crc,true);h.setUint32(18,f.data.length,true);
+    h.setUint32(22,f.data.length,true);h.setUint16(26,name.length,true);
+    chunks.push(new Uint8Array(h.buffer),name,f.data);
+    const c=new DataView(new ArrayBuffer(46));
+    c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);
+    c.setUint16(8,0x0800,true);c.setUint16(10,0,true);
+    c.setUint16(12,time,true);c.setUint16(14,date,true);
+    c.setUint32(16,crc,true);c.setUint32(20,f.data.length,true);
+    c.setUint32(24,f.data.length,true);c.setUint16(28,name.length,true);
+    c.setUint32(42,offset,true);
+    central.push(new Uint8Array(c.buffer),name);
+    offset+=30+name.length+f.data.length;
+  }
+  const centralSize=central.reduce((s,c)=>s+c.length,0);
+  const end=new DataView(new ArrayBuffer(22));
+  end.setUint32(0,0x06054b50,true);
+  end.setUint16(8,files.length,true);end.setUint16(10,files.length,true);
+  end.setUint32(12,centralSize,true);end.setUint32(16,offset,true);
+  return new Blob([...chunks,...central,new Uint8Array(end.buffer)],{type:'application/zip'});
+}
+async function buildReceiptsZip(){
+  const list=organizedReceipts(),files=[],usados=new Set(),linhas=[];
+  for(const c of list){
+    const blob=await receiptGet(c.receipt.id);
+    if(!blob)continue;
+    let path=driveReceiptPath(c),n=2;
+    while(usados.has(path)){path=driveReceiptPath(c).replace(/(\.[^.]+)$/,'-'+(n++)+'$1')}
+    usados.add(path);
+    files.push({path,data:new Uint8Array(await blob.arrayBuffer()),
+      date:new Date(receiptData(c)+'T12:00:00')});
+    const a=userById(c.alunoId);
+    linhas.push([a?.name||'',receiptPeriodo(c),receiptData(c),c.desc,
+      Number(c.value||0).toFixed(2).replace('.',','),c.status,path].join(';'));
+    c.receipt.exportedAt=Date.now();
+  }
+  if(!files.length)return null;
+  const enc=new TextEncoder();
+  files.unshift({path:`${DRIVE_PASTA}/LEIA-ME.txt`,date:new Date(),data:enc.encode(
+    'Comprovantes do DiFit, organizados por aluno / período / data.\n'+
+    'Guarde esta pasta no Google Drive. Cada aluno tem sua pasta e, dentro,\n'+
+    'uma pasta por período (ano-mês do vencimento), com o comprovante nomeado\n'+
+    'aluno_período_data_valor. O índice completo está em indice.csv.\n')});
+  files.push({path:`${DRIVE_PASTA}/indice.csv`,date:new Date(),
+    data:enc.encode('aluno;periodo;data;descricao;valor;status;arquivo\n'+linhas.join('\n')+'\n')});
+  save();
+  return {blob:makeZip(files),count:files.length-2};
+}
+window.exportReceipts=async(compartilhar)=>{
+  const u=me();if(!u||u.role!=='personal')return;
+  toast('Preparando comprovantes organizados…');
+  const zip=await buildReceiptsZip();
+  if(!zip){toast('Nenhum comprovante guardado neste aparelho ainda');return}
+  const nome='DiFit-Comprovantes-'+today()+'.zip';
+  const file=new File([zip.blob],nome,{type:'application/zip'});
+  if(compartilhar&&navigator.canShare&&navigator.canShare({files:[file]})){
+    try{await navigator.share({title:'Comprovantes DiFit',files:[file]});
+      toast(zip.count+' comprovante(s) compartilhado(s) ✓');render();return}
+    catch(e){if(e&&e.name==='AbortError')return}
+  }
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(zip.blob);a.download=nome;a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+  toast(zip.count+' comprovante(s) baixado(s) em zip organizado ✓');
+  render();
+};
+function receiptsTreeHTML(){
+  const list=organizedReceipts();
+  if(!list.length)return '<div class="card empty">Nenhum comprovante enviado ainda. Quando o aluno enviar, ele entra aqui organizado por aluno, período e data.</div>';
+  let html='',alunoAtual='',periodoAtual='';
+  for(const c of list){
+    const a=userById(c.alunoId),periodo=receiptPeriodo(c);
+    if(a?.name!==alunoAtual){alunoAtual=a?.name||'';periodoAtual='';
+      html+=`<h3 class="receipt-aluno">📁 ${esc(alunoAtual)}</h3>`}
+    if(periodo!==periodoAtual){periodoAtual=periodo;
+      html+=`<p class="receipt-periodo">📂 ${esc(periodo)}</p>`}
+    html+=`<div class="item receipt-row"><div class="avatar">🧾</div>
+      <div class="grow"><h3>${esc(receiptFileName(c))}</h3>
+      <small>${esc(c.desc)} · ${money(c.value)} · ${esc(c.status)}${c.receipt.exportedAt?' · ✓ exportado':''}</small></div>
+      <button class="btn small ghost" onclick="viewReceipt('${c.id}')">Ver</button></div>`;
+  }
+  return html;
 }
 /* Pix copia-e-cola (BR Code) gerado no próprio aparelho.
    É só a cobrança para o aluno pagar no banco dele: não há
@@ -491,7 +650,7 @@ const ICONS={
  progresso:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg>',
  mais:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg>'};
 
-function logo(){return `<div class="logo"><img class="logo-img" src="logo-difit-horizontal.png?v=11" alt="DiFit Personal Trainer"></div>`}
+function logo(){return `<div class="logo"><img class="logo-img" src="logo-difit-horizontal.png?v=12" alt="DiFit Personal Trainer"></div>`}
 function nav(){
   const items=[['inicio','Início'],['treinos','Treinos'],['exercicios','Exercícios'],['progresso','Progresso'],['mais','Mais']];
   return `<nav class="nav">${items.map(([v,l])=>`<button class="${view===v?'on':''}" onclick="go('${v}')">${ICONS[v]}${l}</button>`).join('')}</nav>`;
@@ -558,6 +717,16 @@ window.shareApp=()=>shareLink('DiFit Personal Trainer',
 const SHARE_ICON='<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4"/><path d="m7.5 8 4.5-4.5L16.5 8"/><path d="M5 13v6a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-6"/></svg>';
 function shareBtn(){return `<button class="theme-btn share-btn" onclick="shareApp()" aria-label="Compartilhar o DiFit" title="Compartilhar o DiFit">${SHARE_ICON}</button>`}
 
+/* ---------- Contato direto (dados ocultos, só os botões) ---------- */
+const WHATS_ICON='<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2 22l5.25-1.38a9.9 9.9 0 0 0 4.79 1.22h.01c5.46 0 9.9-4.45 9.9-9.91C21.95 6.45 17.5 2 12.04 2m0 18.03a8.1 8.1 0 0 1-4.13-1.13l-.3-.18-3.07.81.82-3-.2-.3a8.08 8.08 0 0 1-1.24-4.31c0-4.47 3.64-8.1 8.12-8.1a8.08 8.08 0 0 1 8.1 8.1c0 4.47-3.64 8.11-8.1 8.11m4.44-6.07c-.24-.12-1.44-.71-1.66-.79-.22-.08-.39-.12-.55.12-.16.25-.63.79-.77.95-.14.16-.29.18-.53.06-.24-.12-1.03-.38-1.96-1.21-.72-.65-1.21-1.44-1.35-1.69-.14-.24-.02-.37.11-.5.11-.11.24-.29.37-.43.12-.15.16-.25.24-.41.08-.17.04-.31-.02-.43-.06-.12-.55-1.32-.75-1.8-.2-.48-.4-.41-.55-.42h-.47c-.16 0-.43.06-.65.31-.22.24-.86.84-.86 2.05 0 1.21.88 2.37 1 2.53.12.16 1.73 2.64 4.19 3.7.59.26 1.04.41 1.4.52.59.19 1.12.16 1.54.1.47-.07 1.44-.59 1.64-1.16.2-.57.2-1.05.14-1.16-.06-.1-.22-.16-.47-.28"/></svg>';
+const MAIL_ICON='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m3.5 7 8.5 6 8.5-6"/></svg>';
+function contatoBtns(){
+  return `<div class="contato-row">
+    <a class="btn ghost contato-btn" href="${CONTATO_WHATS}" target="_blank" rel="noopener">${WHATS_ICON} Falar no WhatsApp</a>
+    <a class="btn ghost contato-btn" href="${CONTATO_EMAIL}">${MAIL_ICON} Enviar e-mail</a>
+  </div>`;
+}
+
 function header(u,title,sub){
   return `<div class="top">${logo()}<div style="display:flex;gap:8px;align-items:center"><span class="pill">${u.role==='personal'?'Personal':'Aluno'}</span>${shareBtn()}<button class="theme-btn" onclick="toggleTheme()" aria-label="Alternar tema">${theme==='dark'?'☀':'☾'}</button></div></div>
   <h1>${title}</h1><p class="sub">${sub}</p>`;
@@ -569,7 +738,7 @@ function renderAuth(){
   if(invite)authRole='aluno';
   $('#app').innerHTML=`<main class="screen">
     <div class="hero"><div class="hero-top">${shareBtn()}<button class="theme-btn" onclick="toggleTheme()" aria-label="Alternar tema">${theme==='dark'?'☀':'☾'}</button></div>
-      <div class="logo-hero"><img src="logo-difit.png?v=11" alt="DiFit Personal Trainer"></div>
+      <div class="logo-hero"><img src="logo-difit.png?v=12" alt="DiFit Personal Trainer"></div>
       <h1>Seu treino,<br>simples de seguir.</h1>
       <p class="sub">Personal monta. Aluno executa. Os dois acompanham a evolução.</p></div>
     <div class="seg">
@@ -591,8 +760,11 @@ function renderAuth(){
         :`<button class="btn lime mt" onclick="doAuth()">${authMode==='login'?'Entrar no DiFit':'Criar minha conta'}</button>`}
       ${authMode==='login'?`<p class="center mt"><button class="link" onclick="toast('Aluno: peça ao personal para redefinir sua senha. Personal: nesta versão local, guarde sua senha.')">Esqueci minha senha</button></p>`:''}
     </div>
+    ${installBtnHTML()}
     <div class="demo"><b>Para testar agora:</b><br>
       Personal — personal@difit.app<br>Aluno — aluno@difit.app<br>Senha dos dois: <b>difit123</b></div>
+    <h2>Precisa de ajuda?</h2>
+    ${contatoBtns()}
   </main>`;
 }
 window.setAuth=m=>{authMode=m;renderAuth()};
@@ -1142,6 +1314,13 @@ function vFinanceiro(u){
       <p class="sub" style="margin:8px 0 0">⚠ É <b>leitura do comprovante</b>, sem consulta ao banco — não é confirmação bancária. Confira de vez em quando no seu banco e desligue se preferir aprovar tudo você mesmo.</p></div>
     <div class="chips">${filters.map(([k,l])=>`<button class="chip ${finFilter===k?'on':''}" onclick="finFilter='${k}';render()">${l}</button>`).join('')}</div>
     ${list.map(c=>chargeCard(c,u)).join('')||'<div class="card empty">Nenhuma cobrança aqui.</div>'}
+    <h2>🗂 Comprovantes por aluno / período / data</h2>
+    <div class="card"><h3>Pasta do Drive: ${DRIVE_PASTA}</h3>
+      <p class="sub" style="margin:8px 0 0">Cada comprovante fica organizado em <b>aluno → período (ano-mês) → arquivo com a data</b>, pronto para a pasta do Google Drive.</p>
+      <p class="sub" style="margin:8px 0 0">⚠ Sem servidor, o DiFit <b>não grava sozinho no seu Drive</b>: baixe o zip já organizado em pastas e guarde no Drive, ou compartilhe direto para o aplicativo do Drive. Quando houver login Google/backend, o envio será direto para essa mesma estrutura.</p>
+      <button class="btn lime mt" onclick="exportReceipts(false)">⬇ Baixar comprovantes organizados (.zip)</button>
+      <button class="btn ghost mt" onclick="exportReceipts(true)">Compartilhar para o Drive</button></div>
+    ${receiptsTreeHTML()}
     <div class="card"><h3>${editing?'Editar cobrança':'Nova cobrança'}</h3>
       <label>Aluno</label><select id="fc-aluno">${alunos.map(a=>`<option value="${a.id}" ${(editing?editing.alunoId:chargeAlunoId)===a.id?'selected':''}>${esc(a.name)}</option>`).join('')}</select>
       <label>Descrição</label><input id="fc-desc" placeholder="Ex.: Mensalidade fevereiro" value="${esc(editing?.desc||'')}">
@@ -1162,7 +1341,7 @@ function vFinanceiro(u){
   ${list.map(c=>chargeCard(c,u)).join('')||'<div class="card empty">Nenhuma cobrança.</div>'}
   <h2>Histórico de pagamentos</h2>
   ${list.filter(c=>c.status==='pago').map(c=>chargeCard(c,u)).join('')||'<div class="card empty">Nenhum pagamento aprovado ainda.</div>'}
-  <div class="demo">O comprovante fica guardado <b>neste aparelho</b> nesta versão. Para o personal ver no aparelho dele, será preciso o servidor depois.</div>`;
+  <div class="demo">O comprovante fica guardado <b>neste aparelho</b> nesta versão, organizado por aluno, período e data para o personal exportar para a pasta do Drive. Para ele ver no aparelho dele, será preciso o servidor depois.</div>`;
 }
 window.savePix=()=>{
   const u=me();if(!u||u.role!=='personal')return;
@@ -1267,9 +1446,10 @@ window.viewReceipt=async id=>{
   m.innerHTML=`<div class="gif-card receipt-card">
     <button class="gif-close" onclick="document.querySelector('#receipt-modal').remove()" aria-label="Fechar">×</button>
     <h3>Comprovante</h3><small>${esc(c.desc)} · ${money(c.value)} · enviado ${fmtDT(c.receipt.at)}</small>
+    <small style="display:block;margin-top:4px">🗂 ${esc(driveReceiptPath(c))}</small>
     ${isImg?`<img class="receipt-img" src="${url}" alt="Comprovante de pagamento">`
       :`<iframe class="receipt-pdf" src="${url}" title="Comprovante em PDF"></iframe>`}
-    <a class="btn ghost mt" href="${url}" download="${esc(c.receipt.name)}">Baixar comprovante</a></div>`;
+    <a class="btn ghost mt" href="${url}" download="${esc(receiptFileName(c))}">Baixar comprovante</a></div>`;
   m.addEventListener('click',ev=>{if(ev.target===m)m.remove()});
   document.body.appendChild(m);
 };
@@ -1298,7 +1478,7 @@ function payModal(u){
     <label>Comprovante (imagem ou PDF)</label>
     <input type="file" accept="image/*,application/pdf" onchange="sendReceipt(this,'${c.id}')">
     ${c.receipt?`<button class="btn ghost mt" onclick="viewReceipt('${c.id}')">Ver comprovante já enviado</button>`:''}
-    <div class="demo">O comprovante fica guardado <b>neste aparelho</b> nesta versão, até o servidor ligar personal e alunos.</div>`
+    <div class="demo">O comprovante fica guardado <b>neste aparelho</b> nesta versão, organizado por aluno, período e data para a pasta do Drive do personal, até o servidor ligar personal e alunos.</div>`
     :`<div class="demo">O personal ainda não cadastrou a chave Pix. Fale com ele nas mensagens.</div>
       <button class="btn ghost mt" onclick="payChargeId='';go('chat')">💬 Falar com o personal</button>`}
   </div></div>`;
@@ -1389,7 +1569,10 @@ function vMais(u){
   <button class="item" onclick="go('musica')"><div class="avatar teal">🎧</div><div class="grow"><h3>Música para treino</h3><small>Academia e evangélicas, escolha o estilo</small></div><span>›</span></button>
   <button class="item" onclick="shareApp()"><div class="avatar">↗</div><div class="grow"><h3>Compartilhar o DiFit</h3><small>Enviar o link do aplicativo</small></div><span>›</span></button>
   ${u.role==='personal'?`<button class="item" onclick="invite()"><div class="avatar">✉</div><div class="grow"><h3>Convidar aluno por link</h3><small>O aluno entra ligado a você</small></div><span>›</span></button>`:''}
-  <button class="item" onclick="installApp()"><div class="avatar">⬇</div><div class="grow"><h3>Instalar o DiFit</h3><small>Adicionar à tela inicial</small></div><span>›</span></button>
+  ${installBtnHTML()}
+  <h2>Suporte</h2>
+  ${contatoBtns()}
+  <button class="item" onclick="showNovidades()"><div class="avatar">✨</div><div class="grow"><h3>Novidades desta versão</h3><small>O que atualizou no DiFit</small></div><span>›</span></button>
   <div class="card"><h3>Minha senha</h3>
     <label>Senha atual</label><input id="my-pass-now" type="password">
     <label>Nova senha</label><input id="my-pass-new" type="password" placeholder="6+ letras">
@@ -1406,14 +1589,126 @@ window.changeMyPass=()=>{
   if(pass.length<6){toast('Nova senha com 6+ letras');return}
   u.pass=pass;save();render();toast('Senha trocada ✓');
 };
+/* ---------- Instalar aplicativo em 2 cliques ----------
+   Android/Chrome: prompt nativo (beforeinstallprompt), 1-2 toques.
+   iPhone/Safari: a Apple não permite instalar por botão, então abre
+   uma folha curta e visual com os 2 passos. Já instalado
+   (standalone): o botão vira “Aplicativo instalado”. */
 let installPrompt=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e});
+window.addEventListener('appinstalled',()=>{installPrompt=null;toast('DiFit instalado ✓');render()});
+const isStandalone=()=>window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+const isIOS=()=>/iPhone|iPad|iPod/i.test(navigator.userAgent)||
+  (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+function installBtnHTML(){
+  if(isStandalone())
+    return `<button class="btn ghost install-btn" disabled>✓ Aplicativo instalado</button>`;
+  return `<button class="btn lime install-btn" onclick="installApp()">⬇ Instalar aplicativo</button>
+  <p class="center install-hint">2 cliques e o DiFit fica na sua tela inicial</p>`;
+}
+const SAFARI_SHARE_ICON='<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="m7.5 7.5 4.5-4.5 4.5 4.5"/><path d="M5 12H4a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-7a1 1 0 0 0-1-1h-1"/></svg>';
+const PLUS_SQUARE_ICON='<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="4.5"/><path d="M12 8v8M8 12h8"/></svg>';
+const MENU_ICON='<svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="12" cy="19" r="1.9"/></svg>';
+function installSheet(){
+  document.querySelector('.install-sheet')?.remove();
+  const ios=isIOS();
+  const passos=ios?`
+    <div class="install-step"><span class="install-num">1</span>
+      <span class="install-ico">${SAFARI_SHARE_ICON}</span>
+      <div><h3>Toque em Compartilhar</h3><small>É o botão com a setinha para cima, embaixo no Safari.</small></div></div>
+    <div class="install-step"><span class="install-num">2</span>
+      <span class="install-ico">${PLUS_SQUARE_ICON}</span>
+      <div><h3>“Adicionar à Tela de Início”</h3><small>Depois toque em <b>Adicionar</b> e pronto: o DiFit vira aplicativo.</small></div></div>`
+  :`
+    <div class="install-step"><span class="install-num">1</span>
+      <span class="install-ico">${MENU_ICON}</span>
+      <div><h3>Abra o menu do navegador</h3><small>Os três pontinhos, no canto da tela.</small></div></div>
+    <div class="install-step"><span class="install-num">2</span>
+      <span class="install-ico">${PLUS_SQUARE_ICON}</span>
+      <div><h3>“Instalar aplicativo”</h3><small>Ou “Adicionar à tela inicial”. Confirme e pronto.</small></div></div>`;
+  const el=document.createElement('div');
+  el.className='install-sheet';
+  el.innerHTML=`<div class="share-card install-card">
+    <button class="gif-close" aria-label="Fechar">✕</button>
+    <h3>⬇ Instalar o DiFit</h3>
+    <p class="sub">${ios?'No iPhone são só 2 passos:':'São só 2 passos:'}</p>
+    ${passos}
+    <button class="btn lime mt" data-ok>Entendi</button>
+  </div>`;
+  el.addEventListener('click',e=>{if(e.target===el)el.remove()});
+  el.querySelector('.gif-close').onclick=()=>el.remove();
+  el.querySelector('[data-ok]').onclick=()=>el.remove();
+  document.body.appendChild(el);
+}
 window.installApp=async()=>{
-  if(installPrompt){installPrompt.prompt();await installPrompt.userChoice;installPrompt=null}
-  else toast('No navegador: menu ⋮ → “Adicionar à tela inicial”');
+  if(isStandalone()){toast('O DiFit já está instalado ✓');return}
+  if(installPrompt){
+    installPrompt.prompt();
+    const escolha=await installPrompt.userChoice;
+    installPrompt=null;
+    if(escolha&&escolha.outcome==='accepted')toast('Instalando o DiFit ✓');
+    render();return;
+  }
+  installSheet();
 };
 
+/* ---------- Novidades da versão (uma vez por versão) ---------- */
+window.showNovidades=()=>{
+  document.querySelector('.novidades-sheet')?.remove();
+  const el=document.createElement('div');
+  el.className='novidades-sheet';
+  el.innerHTML=`<div class="share-card novidades-card">
+    <button class="gif-close" aria-label="Fechar">✕</button>
+    <h3>✨ O DiFit atualizou</h3>
+    <p class="sub">Veja o que mudou nesta versão:</p>
+    <ul class="novidades-list">${NOVIDADES_ATUALIZACAO.map(n=>`<li>${esc(n)}</li>`).join('')}</ul>
+    <button class="btn lime mt" data-ok>Entendi</button>
+  </div>`;
+  const fechar=()=>{localStorage.setItem('difit-versao-vista',APP_VERSION);el.remove()};
+  el.addEventListener('click',e=>{if(e.target===el)fechar()});
+  el.querySelector('.gif-close').onclick=fechar;
+  el.querySelector('[data-ok]').onclick=fechar;
+  document.body.appendChild(el);
+};
+function novidadesSeNovaVersao(){
+  const vista=localStorage.getItem('difit-versao-vista');
+  if(vista===APP_VERSION)return;
+  if(!JA_USAVA&&!vista){localStorage.setItem('difit-versao-vista',APP_VERSION);return}
+  showNovidades();
+}
+
+/* ---------- Atualização forçada do PWA ----------
+   Ao abrir/voltar, procura versão nova; o service worker novo assume
+   sozinho (skipWaiting + claim) e a página recarrega uma vez, para
+   ninguém ficar preso na versão antiga. */
 if('serviceWorker' in navigator&&location.protocol.startsWith('http')){
-  navigator.serviceWorker.register('sw.js').catch(()=>{});
+  let recarregando=false;
+  let jaControlava=!!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{
+    if(!jaControlava){jaControlava=true;return}
+    if(recarregando)return;
+    const ultima=+sessionStorage.getItem('difit-update-reload')||0;
+    if(Date.now()-ultima<15000)return;
+    recarregando=true;
+    sessionStorage.setItem('difit-update-reload',String(Date.now()));
+    location.reload();
+  });
+  navigator.serviceWorker.register('sw.js').then(reg=>{
+    const procurar=()=>{reg.update().catch(()=>{})};
+    const ativar=()=>{if(reg.waiting)reg.waiting.postMessage({type:'SKIP_WAITING'})};
+    ativar();procurar();
+    reg.addEventListener('updatefound',()=>{
+      const novo=reg.installing;
+      if(!novo)return;
+      novo.addEventListener('statechange',()=>{
+        if(novo.state==='installed'&&navigator.serviceWorker.controller)ativar();
+      });
+    });
+    document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){procurar();ativar()}});
+    window.addEventListener('focus',procurar);
+    window.addEventListener('online',procurar);
+    setInterval(procurar,15*60*1000);
+  }).catch(()=>{});
 }
 render();
+novidadesSeNovaVersao();
