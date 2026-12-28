@@ -14,8 +14,10 @@
       versão + service worker novo assume e a página recarrega) e mostra
       a telinha de novidades uma vez por versão. Nunca publicar versão
       nova sem os tópicos e sem subir o version.json. */
-const APP_VERSION='19';
+const APP_VERSION='20';
 const NOVIDADES_ATUALIZACAO=[
+ 'Ao adicionar um exercício à ficha, o personal já define séries, repetições, carga (kg), descanso e observação — e pode editar depois na ficha.',
+ 'Na execução, o aluno registra em cada série as repetições feitas e a carga usada; isso alimenta o progresso e o levantamento do Instagram.',
  'Novo: postar o treino no Instagram direto do DiFit — arte pronta com o levantamento do treino, frase motivacional e legenda para copiar, em 2 toques.',
  'Agora o DiFit funciona entre aparelhos: treino que o personal monta aparece no celular do aluno, e o que o aluno faz aparece para o personal.',
  'Comprovante Pix enviado pelo aluno chega ao personal e fica arquivado no Google Drive, por aluno, período e data.',
@@ -55,7 +57,7 @@ function seed(){
   const aluno={id:'u-aluno',name:'Fredson Fagundes',email:'aluno@difit.app',pass:'difit123',role:'aluno',personalId:personal.id,goal:'Perder peso e ganhar força',whats:'',blocked:false,monthlyValue:150,dueDay:10};
   const aluno2={id:'u-aluno2',name:'Maria Clara',email:'maria@difit.app',pass:'difit123',role:'aluno',personalId:personal.id,goal:'Hipertrofia',whats:'',blocked:false,monthlyValue:180,dueDay:5};
   const w1={id:'w1',name:'Treino A · Peito e tríceps',alunoId:aluno.id,personalId:personal.id,items:[
-    {exId:'ex0',sets:4,reps:'10',load:40,rest:90},{exId:'ex1',sets:3,reps:'12',load:16,rest:60},
+    {exId:'ex0',sets:4,reps:'10',load:40,rest:90,note:'Descer controlado, sem quicar no peito'},{exId:'ex1',sets:3,reps:'12',load:16,rest:60},
     {exId:'ex2',sets:3,reps:'15',load:35,rest:45},{exId:'ex20',sets:3,reps:'12',load:25,rest:45}]};
   const w2={id:'w2',name:'Treino B · Pernas',alunoId:aluno.id,personalId:personal.id,items:[
     {exId:'ex8',sets:4,reps:'8',load:60,rest:120},{exId:'ex9',sets:3,reps:'12',load:120,rest:90},
@@ -884,7 +886,7 @@ const ICONS={
  progresso:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg>',
  mais:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg>'};
 
-function logo(){return `<div class="logo"><img class="logo-img" src="logo-difit-horizontal.png?v=19" alt="DiFit Personal Trainer"></div>`}
+function logo(){return `<div class="logo"><img class="logo-img" src="logo-difit-horizontal.png?v=20" alt="DiFit Personal Trainer"></div>`}
 function nav(){
   const items=[['inicio','Início'],['treinos','Treinos'],['exercicios','Exercícios'],['progresso','Progresso'],['mais','Mais']];
   return `<nav class="nav">${items.map(([v,l])=>`<button class="${view===v?'on':''}" onclick="go('${v}')">${ICONS[v]}${l}</button>`).join('')}</nav>`;
@@ -1005,7 +1007,7 @@ window.openSideMenu=()=>{
   el.className='side-menu-overlay';
   el.innerHTML=`<aside class="side-menu" role="dialog" aria-label="Menu do DiFit">
     <div class="side-head">
-      <img class="side-logo" src="logo-difit-horizontal.png?v=19" alt="DiFit Personal Trainer">
+      <img class="side-logo" src="logo-difit-horizontal.png?v=20" alt="DiFit Personal Trainer">
       <button class="gif-close side-close" aria-label="Fechar menu">✕</button>
     </div>
     <div class="side-profile">
@@ -1520,7 +1522,7 @@ function renderAuth(){
   const cadastro=authMode==='cadastro';
   $('#app').innerHTML=`<main class="screen auth-screen">
     <div class="auth-top">
-      <img class="auth-logo" src="logo-difit-horizontal.png?v=19" alt="DiFit Personal Trainer">
+      <img class="auth-logo" src="logo-difit-horizontal.png?v=20" alt="DiFit Personal Trainer">
       <div class="auth-top-btns">${shareBtn()}<button class="theme-btn" onclick="toggleTheme()" aria-label="Alternar tema">${theme==='dark'?'☀':'☾'}</button></div>
     </div>
     <p class="auth-tag">Seu treino, simples de seguir.</p>
@@ -1706,7 +1708,7 @@ function vInicio(u){
   </div>
   <h2>Minhas fichas</h2>
   ${ws.map(w=>`<button class="item" onclick="startExec('${w.id}')"><div class="avatar teal">🏋</div>
-    <div class="grow"><h3>${esc(w.name)}</h3><small>${w.items.map(i=>esc(exById(i.exId).name)).join(' · ')}</small></div><span>›</span></button>`).join('')||'<div class="card empty">Seu personal ainda não montou sua ficha.</div>'}`;
+    <div class="grow"><h3>${esc(w.name)}</h3><small>${w.items.map(i=>esc(exById(i.exId).name)+' '+esc(itemResumo(i))).join('<br>')}</small></div><span>›</span></button>`).join('')||'<div class="card empty">Seu personal ainda não montou sua ficha.</div>'}`;
 }
 window.invite=()=>{
   const link=APP_URL+'/?convite='+session;
@@ -1716,12 +1718,21 @@ window.invite=()=>{
 };
 
 /* ---------- Treinos / montador ---------- */
+function itemResumo(i,semNota){
+  return i.sets+'×'+i.reps+(Number(i.load)?' · '+String(i.load).replace('.',',')+' kg':'')+
+    (Number(i.rest)?' · descanso '+i.rest+'s':'')+(!semNota&&i.note?' · '+i.note:'');
+}
+function itemPadrao(e){
+  if(e.group==='Cardio')return {exId:e.id,sets:1,reps:'20 min',load:0,rest:0,note:''};
+  if(e.name==='Prancha abdominal')return {exId:e.id,sets:3,reps:'40s',load:0,rest:45,note:''};
+  return {exId:e.id,sets:3,reps:'12',load:20,rest:60,note:''};
+}
 function vTreinos(u){
   const ws=u.role==='personal'?DB.workouts.filter(w=>w.personalId===u.id):DB.workouts.filter(w=>w.alunoId===u.id);
   return `${header(u,'Treinos',u.role==='personal'?'Fichas dos seus alunos.':'Toque numa ficha para treinar.')}
   ${ws.map(w=>{const a=DB.users.find(x=>x.id===w.alunoId);return `<div class="item"><div class="avatar teal">🏋</div>
     <div class="grow"><h3>${esc(w.name)}</h3><small>${u.role==='personal'?esc(a?.name||'')+' · ':''}${w.items.length} exercícios</small>
-    <small>${w.items.map(i=>`${esc(exById(i.exId).name)} ${i.sets}×${esc(i.reps)}`).join('<br>')}</small></div>
+    <small>${w.items.map(i=>`${esc(exById(i.exId).name)} — ${esc(itemResumo(i))}`).join('<br>')}</small></div>
     ${u.role==='aluno'?`<button class="btn small lime" onclick="startExec('${w.id}')">INICIAR</button>`
       :`<div class="actions"><button class="btn small ghost" onclick="editWorkout('${w.id}')">Editar</button>
         <button class="icon-btn" title="Excluir" onclick="delWorkout('${w.id}')">🗑</button></div>`}</div>`}).join('')
@@ -1740,7 +1751,7 @@ window.editWorkout=id=>{
   view='montar';render();window.scrollTo(0,0)};
 function vMontar(u){
   const alunos=myAlunos();if(!builder.alunoId&&alunos[0])builder.alunoId=alunos[0].id;
-  return `${header(u,builder.id?'Editar treino':'Montar treino','Escolha o aluno e adicione exercícios da biblioteca.')}
+  return `${header(u,builder.id?'Editar treino':'Montar treino','Adicione exercícios definindo séries, repetições, carga, descanso e observação.')}
   <div class="card">
     <label>Nome da ficha</label><input id="b-name" placeholder="Ex.: Treino A · Peito" value="${esc(builder.name)}" oninput="builder.name=this.value">
     <label>Aluno</label><select id="b-aluno" onchange="builder.alunoId=this.value">
@@ -1750,11 +1761,13 @@ function vMontar(u){
   ${builder.items.map((i,idx)=>`<div class="builder-row"><div class="builder-top"><div class="nm">${esc(exById(i.exId).name)}</div>
     <button class="icon-btn" onclick="builder.items.splice(${idx},1);render()">✕</button></div>
     <div class="builder-inputs">
-    <label>Séries<input type="number" min="1" value="${i.sets}" onchange="builder.items[${idx}].sets=+this.value||1"></label>
-    <label>Reps<input value="${esc(i.reps)}" onchange="builder.items[${idx}].reps=this.value"></label>
-    <label>Carga kg<input type="number" min="0" step="0.5" value="${i.load}" onchange="builder.items[${idx}].load=+this.value||0"></label>
-    <label>Desc. s<input type="number" min="0" step="15" value="${i.rest}" onchange="builder.items[${idx}].rest=+this.value||0"></label>
-    </div></div>`).join('')
+    <label>Séries<input type="number" min="1" max="20" value="${i.sets}" onchange="builder.items[${idx}].sets=Math.min(20,Math.max(1,+this.value||1))"></label>
+    <label>Repetições<input value="${esc(i.reps)}" placeholder="10-12" onchange="builder.items[${idx}].reps=this.value.trim()||'12'"></label>
+    <label>Carga (kg)<input type="number" min="0" step="0.5" value="${i.load}" onchange="builder.items[${idx}].load=Math.max(0,+this.value||0)"></label>
+    <label>Descanso s<input type="number" min="0" max="600" step="15" value="${i.rest}" onchange="builder.items[${idx}].rest=Math.min(600,Math.max(0,+this.value||0))"></label>
+    </div>
+    <label class="builder-note">Observação<input placeholder="Ex.: descer controlado, pegada aberta…" value="${esc(i.note||'')}" onchange="builder.items[${idx}].note=this.value.trim()"></label>
+    <small class="builder-resumo">${esc(itemResumo(i))}</small></div>`).join('')
     ||'<div class="card empty">Nenhum exercício ainda.<br>Toque em “Adicionar” abaixo.</div>'}
   <button class="btn ghost" onclick="go('exercicios')">＋ Adicionar exercício</button>
   <button class="btn lime mt" onclick="saveWorkout()">${builder.id?'Salvar alterações':'Salvar ficha'}</button>`;
@@ -1783,7 +1796,7 @@ function vExercicios(u){
   <div class="chips">${groups.map(g=>`<button class="chip ${libFilter===g?'on':''}" onclick="libFilter='${g}';render()">${g}</button>`).join('')}</div>
   ${list.map(e=>`<div class="item">${exThumb(e,'small')}
     <div class="grow"><h3>${esc(e.name)}</h3><small>${esc(e.group)} · ${esc(e.equip)}</small></div>
-    ${u.role==='personal'?`<button class="btn small ${builder.items.some(i=>i.exId===e.id)?'ghost':'lime'}" onclick="addToBuilder('${e.id}')">${builder.items.some(i=>i.exId===e.id)?'✓ Na ficha':'＋ Ficha'}</button>`:''}
+    ${u.role==='personal'?`<button class="btn small ${builder.items.some(i=>i.exId===e.id)?'ghost':'lime'}" onclick="addToBuilder('${e.id}')">${builder.items.some(i=>i.exId===e.id)?'✓ Na ficha · editar':'＋ Ficha'}</button>`:''}
   </div>`).join('')||'<div class="card empty">Nada encontrado.</div>'}
   ${u.role==='personal'?`<div class="card"><h3>Exercício próprio</h3>
     <label>Nome</label><input id="ce-name" placeholder="Ex.: Puxada com corda">
@@ -1793,9 +1806,52 @@ function vExercicios(u){
   ${builder.items.length?`<button class="btn lime" onclick="go('montar')">Ver ficha (${builder.items.length}) →</button>`:''}`:''}`;
 }
 window.addToBuilder=id=>{
-  if(builder.items.some(i=>i.exId===id)){builder.items=builder.items.filter(i=>i.exId!==id)}
-  else builder.items.push({exId:id,sets:3,reps:'12',load:20,rest:60});
-  render();
+  const e=exById(id);if(!e)return;
+  const existente=builder.items.find(i=>i.exId===id);
+  const item=existente?{...existente}:itemPadrao(e);
+  document.querySelector('.ex-sheet')?.remove();
+  const el=document.createElement('div');
+  el.className='install-sheet ex-sheet';
+  el.innerHTML=`<div class="share-card install-card ex-card">
+    <button class="gif-close" aria-label="Fechar">✕</button>
+    <div class="ex-head">${exThumb(e)}<div><h3>${esc(e.name)}</h3>
+    <p class="sub">${esc(e.group)} · ${esc(e.equip)}<br>${existente?'Ajuste como este exercício entra na ficha.':'Defina como este exercício entra na ficha.'}</p></div></div>
+    <div class="ex-grid">
+      <label>Séries<input id="ex-sets" type="number" min="1" max="20" inputmode="numeric" value="${item.sets}"></label>
+      <label>Repetições<input id="ex-reps" placeholder="Ex.: 12 ou 10-12" value="${esc(item.reps)}"></label>
+      <label>Carga (kg)<input id="ex-load" type="number" min="0" step="0.5" inputmode="decimal" value="${item.load}"></label>
+      <label>Descanso (s)<input id="ex-rest" type="number" min="0" max="600" step="15" inputmode="numeric" value="${item.rest}"></label>
+    </div>
+    <div class="chips ex-rest-chips">${[30,45,60,90,120].map(v=>`<button type="button" class="chip" data-rest="${v}">${v}s</button>`).join('')}</div>
+    <label>Observação</label>
+    <input id="ex-note" placeholder="Ex.: descer controlado, pegada aberta, até a falha…" value="${esc(item.note||'')}">
+    <p class="sub ex-resumo" data-resumo></p>
+    <button class="btn lime mt" data-ok>${existente?'Salvar na ficha':'＋ Adicionar à ficha'}</button>
+    ${existente?'<button class="btn ghost mt" data-remover>Remover da ficha</button>':''}
+  </div>`;
+  const ler=()=>({exId:id,
+    sets:Math.min(20,Math.max(1,parseInt(el.querySelector('#ex-sets').value)||1)),
+    reps:el.querySelector('#ex-reps').value.trim()||'12',
+    load:Math.max(0,parseFloat(String(el.querySelector('#ex-load').value).replace(',','.'))||0),
+    rest:Math.min(600,Math.max(0,parseInt(el.querySelector('#ex-rest').value)||0)),
+    note:el.querySelector('#ex-note').value.trim()});
+  const atualizar=()=>{el.querySelector('[data-resumo]').textContent='Na ficha: '+itemResumo(ler())};
+  el.querySelectorAll('input').forEach(i=>i.addEventListener('input',atualizar));
+  el.querySelectorAll('[data-rest]').forEach(b=>b.onclick=()=>{
+    el.querySelector('#ex-rest').value=b.dataset.rest;atualizar()});
+  atualizar();
+  el.addEventListener('click',ev=>{if(ev.target===el)el.remove()});
+  el.querySelector('.gif-close').onclick=()=>el.remove();
+  el.querySelector('[data-ok]').onclick=()=>{
+    const novo=ler();
+    const idx=builder.items.findIndex(i=>i.exId===id);
+    if(idx>=0)builder.items[idx]=novo;else builder.items.push(novo);
+    el.remove();render();
+    toast((existente?'Atualizado na ficha: ':'Adicionado à ficha: ')+e.name+' · '+itemResumo(novo)+' ✓')};
+  const rem=el.querySelector('[data-remover]');
+  if(rem)rem.onclick=()=>{builder.items=builder.items.filter(i=>i.exId!==id);
+    el.remove();render();toast(e.name+' removido da ficha')};
+  document.body.appendChild(el);
 };
 window.addCustom=()=>{
   const name=$('#ce-name').value.trim();if(!name){toast('Dê um nome ao exercício');return}
@@ -1808,8 +1864,10 @@ window.startExec=id=>{
   const u=me(),w=DB.workouts.find(x=>x.id===id);
   if(!w||!u||u.role!=='aluno'||w.alunoId!==u.id)return;
   if(u.blocked){view='bloqueado';render();toast('Acesso bloqueado pelo personal');return}
-  exec={workout:w,started:Date.now(),done:{},loads:{}};
-  w.items.forEach((i,ii)=>{exec.loads[ii]=i.load});
+  exec={workout:w,started:Date.now(),done:{},loads:{},series:{}};
+  w.items.forEach((i,ii)=>{exec.loads[ii]=i.load;
+    const repsPadrao=parseInt(i.reps)||'';
+    for(let s2=0;s2<i.sets;s2++)exec.series[ii+'-'+s2]={reps:repsPadrao,load:i.load||0}});
   view='executar';render();
 };
 function vExecutar(u){
@@ -1817,7 +1875,7 @@ function vExecutar(u){
   const w=exec.workout;
   const total=w.items.reduce((s,i)=>s+i.sets,0);
   const done=Object.values(exec.done).filter(Boolean).length;
-  return `${header(u,esc(w.name),'Marque cada série e ajuste a carga.')}
+  return `${header(u,esc(w.name),'Marque cada série e registre repetições feitas e carga usada.')}
   <div class="start-bar"><div class="row" style="align-items:center"><div><small style="opacity:.8;font-weight:800">TEMPO DE TREINO</small><div class="elapsed" id="elapsed">0m 00s</div></div>
   <span class="pill" style="flex:0">● Em andamento</span></div></div>
   <button class="btn ghost mb" onclick="go('musica')">🎧 Música para treino</button>
@@ -1825,11 +1883,15 @@ function vExecutar(u){
   <div class="progress mt"><i style="width:${done/total*100}%"></i></div></div>
   ${w.items.map((i,ii)=>`<div class="card"><div style="display:flex;gap:13px;align-items:center">${exThumb(exById(i.exId))}
     <div><h3>${ii+1}. ${esc(exById(i.exId).name)}</h3>
-    <p class="sub" style="margin:4px 0 0">Séries: ${i.sets}×${esc(i.reps)}<br>Carga: ${exec.loads[ii]}kg · Intervalo: ${i.rest}s</p></div></div>
-    ${Array.from({length:i.sets},(_,s)=>{const k=ii+'-'+s;return `<div class="set-row">
-      <button class="check ${exec.done[k]?'done':''}" onclick="toggleSet('${k}',${i.rest})">${exec.done[k]?'✓':''}</button>
-      <div class="grow" style="flex:1"><b>Série ${s+1}</b><br><small style="color:var(--muted)">${esc(i.reps)} repetições</small></div>
-      <input type="number" step="0.5" min="0" value="${exec.loads[ii]}" onchange="exec.loads[${ii}]=+this.value||0" aria-label="Carga em kg"><span>kg</span>
+    <p class="sub" style="margin:4px 0 0">Prescrito: ${esc(itemResumo(i,true))}${i.note?'<br>📝 '+esc(i.note):''}</p></div></div>
+    <div class="set-head"><span></span><span></span><span>Reps feitas</span><span>Carga usada</span></div>
+    ${Array.from({length:i.sets},(_,s)=>{const k=ii+'-'+s;const reg=exec.series[k]||{reps:'',load:i.load||0};return `<div class="set-row">
+      <button class="check ${exec.done[k]?'done':''}" onclick="toggleSet('${k}',${i.rest})" aria-label="Marcar série ${s+1} feita">${exec.done[k]?'✓':''}</button>
+      <div class="grow" style="flex:1"><b>Série ${s+1}</b><br><small style="color:var(--muted)">meta ${esc(i.reps)} reps</small></div>
+      <input type="number" min="0" max="999" inputmode="numeric" value="${reg.reps}" placeholder="${esc(i.reps)}"
+        onchange="exec.series['${k}'].reps=this.value===''? '' : Math.max(0,parseInt(this.value)||0)" aria-label="Repetições feitas na série ${s+1}">
+      <div class="set-load"><input type="number" step="0.5" min="0" inputmode="decimal" value="${reg.load}"
+        onchange="exec.series['${k}'].load=Math.max(0,parseFloat(this.value)||0);exec.loads[${ii}]=exec.series['${k}'].load" aria-label="Carga usada em kg na série ${s+1}"><span>kg</span></div>
     </div>`}).join('')}</div>`).join('')}
   <div class="card center"><h3>⏱ Descanso</h3><div class="timer" id="timer">0:00</div>
     <div class="row"><button class="btn ghost" onclick="startTimer(60)">1 min</button>
@@ -1850,10 +1912,23 @@ window.startTimer=sec=>{
 };
 window.finishExec=()=>{
   const w=exec.workout;
-  const volume=w.items.reduce((s,i,ii)=>s+i.sets*(parseInt(i.reps)||10)*(exec.loads[ii]||0),0);
-  const loads={};w.items.forEach((i,ii)=>loads[exById(i.exId).name]=exec.loads[ii]);
-  const detalhes=w.items.map((i,ii)=>({name:exById(i.exId).name,sets:i.sets,reps:String(i.reps),
-    load:exec.loads[ii]||0,doneSets:Array.from({length:i.sets},(_,ss)=>exec.done[ii+'-'+ss]).filter(Boolean).length}));
+  const detalhes=w.items.map((i,ii)=>{
+    const series=Array.from({length:i.sets},(_,ss)=>{const k=ii+'-'+ss;
+      const reg=exec.series[k]||{};
+      return {done:!!exec.done[k],
+        reps:reg.reps===''||reg.reps==null?(parseInt(i.reps)||0):Number(reg.reps)||0,
+        load:Number(reg.load)||0}});
+    const feitas=series.filter(x=>x.done);
+    return {name:exById(i.exId).name,sets:i.sets,reps:String(i.reps),
+      load:feitas.length?Math.max(...feitas.map(x=>x.load)):(i.load||0),
+      prescribedLoad:i.load||0,rest:i.rest||0,note:i.note||'',
+      doneSets:feitas.length,
+      repsDone:feitas.reduce((s2,x)=>s2+x.reps,0),
+      volume:feitas.reduce((s2,x)=>s2+x.reps*x.load,0),
+      series};
+  });
+  const volume=Math.round(detalhes.reduce((s,i)=>s+i.volume,0));
+  const loads={};detalhes.forEach(d=>loads[d.name]=d.load);
   DB.history.push({id:uid(),alunoId:session,workoutName:w.name,date:today(),
     minutes:Math.max(1,Math.round((Date.now()-exec.started)/60000)),volume,loads,detalhes});
   const minutos=Math.max(1,Math.round((Date.now()-exec.started)/60000));
@@ -1955,7 +2030,7 @@ function desenharCartao(aluno,tipo){
     const img=new Image();
     img.onload=()=>{desenhar(img);res(cv)};
     img.onerror=()=>{desenhar(null);res(cv)};
-    img.src='logo-difit.png?v=19';
+    img.src='logo-difit.png?v=20';
   });
 }
 window.cartaoConquista=async(alunoId,tipo)=>{
@@ -2026,7 +2101,7 @@ function levantamentoTreino(aluno,h){
       :Object.keys(h.loads||{}).map(n=>({name:n,sets:0,reps:'',load:h.loads[n],doneSets:0}));
   }
   const series=itens.reduce((s,i)=>s+(i.doneSets||i.sets||0),0);
-  const reps=itens.reduce((s,i)=>s+(i.doneSets||i.sets||0)*(parseInt(i.reps)||0),0);
+  const reps=itens.reduce((s,i)=>s+(i.repsDone!=null?i.repsDone:(i.doneSets||i.sets||0)*(parseInt(i.reps)||0)),0);
   return {h,itens,series,reps,seq:c.seq,semana:c.semana,total:c.total,perda:c.perda};
 }
 function fraseTreino(lev,extra){
@@ -2035,10 +2110,11 @@ function fraseTreino(lev,extra){
 }
 function legendaInstagram(aluno,lev,frase){
   const linhas=lev.itens.slice(0,8).map(i=>
-    '• '+i.name+(i.sets?' — '+(i.doneSets||i.sets)+'×'+i.reps:'')+(i.load?' · '+i.load+' kg':''));
+    '• '+i.name+(i.sets?' — '+(i.doneSets||i.sets)+' séries'+
+      (i.repsDone?' · '+i.repsDone+' reps':' · '+i.reps+' reps'):'')+(i.load?' · '+i.load+' kg':''));
   return ['Treino feito! 💪 '+lev.h.workoutName+' ('+fmtDate(lev.h.date)+')','',
     '⏱ '+lev.h.minutes+' min'+(lev.series?' · '+lev.series+' séries':'')+
-    (lev.reps?' · ~'+lev.reps+' repetições':'')+
+    (lev.reps?' · '+lev.reps+' repetições':'')+
     (Number(lev.h.volume)?' · volume '+Number(lev.h.volume).toLocaleString('pt-BR')+' kg':''),
     ...linhas,
     lev.seq>1?'🔥 '+lev.seq+' dias de sequência!':'',
@@ -2099,7 +2175,7 @@ function desenharArteTreino(aluno,lev,frase,formato){
       x.fillText(nome,188,y);
       x.textAlign='right';x.fillStyle='rgba(235,235,245,.85)';
       x.font='600 '+(feed?38:40)+'px system-ui,sans-serif';
-      x.fillText((i.sets?(i.doneSets||i.sets)+'×'+i.reps+' ':'')+(i.load?i.load+' kg':''),952,y);
+      x.fillText((i.sets?(i.doneSets||i.sets)+'×'+(i.repsDone&&i.doneSets?Math.round(i.repsDone/i.doneSets):i.reps)+' ':'')+(i.load?i.load+' kg':''),952,y);
       x.textAlign='left';y+=feed?62:88});
     if(lev.itens.length>maxItens){x.fillStyle='rgba(235,235,245,.7)';
       x.font='500 38px system-ui,sans-serif';
@@ -2129,7 +2205,7 @@ function desenharArteTreino(aluno,lev,frase,formato){
     const img=new Image();
     img.onload=()=>{desenhar(img);res(cv)};
     img.onerror=()=>{desenhar(null);res(cv)};
-    img.src='logo-difit-horizontal.png?v=19';
+    img.src='logo-difit-horizontal.png?v=20';
   });
 }
 window.postarInstagram=async(alunoId,histId,formato,fraseExtra)=>{
@@ -2260,7 +2336,8 @@ function vProgresso(u){
   <div class="card"><h3>🏋 Volume por treino</h3>${chart(hist.map(h=>({d:h.date,v:h.volume})),'Gráfico de volume')}</div>
   <h2>Histórico</h2>
   ${[...hist].reverse().map(h=>`<div class="item"><div class="avatar teal">✓</div>
-    <div class="grow"><h3>${esc(h.workoutName)}</h3><small>${fmtDate(h.date)} · ${h.minutes} min · volume ${Number(h.volume).toLocaleString('pt-BR')} kg</small></div>
+    <div class="grow"><h3>${esc(h.workoutName)}</h3><small>${fmtDate(h.date)} · ${h.minutes} min · volume ${Number(h.volume).toLocaleString('pt-BR')} kg</small>
+    ${h.detalhes&&h.detalhes.length?`<small>${h.detalhes.map(d=>esc(d.name)+' '+(d.doneSets||0)+'/'+d.sets+' séries'+(d.repsDone?' · '+d.repsDone+' reps':'')+(d.load?' · '+d.load+' kg':'')).join('<br>')}</small>`:''}</div>
     <button class="hist-share" onclick="postarInstagram('${alunoId}','${h.id}')" aria-label="Postar este treino no Instagram" title="Postar no Instagram">📸</button></div>`).join('')
     ||'<div class="card empty">Nenhum treino registrado ainda.</div>'}
   <button class="btn ghost" onclick="go('medidas')">＋ Registrar medidas</button>`;

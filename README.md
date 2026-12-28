@@ -76,6 +76,14 @@ cobranças e mensagens.
   de fora, então é compartilhar a arte e colar a legenda (2 toques);
   botão **Convidar um
   amigo** (início, progresso e tela Mais) com texto pronto e link.
+- **Carga, séries, repetições, descanso e observação (v20):** ao adicionar
+  um exercício à ficha, o personal define na hora séries × repetições
+  (aceita faixa, ex.: 10-12, ou tempo, ex.: 40s/20 min), carga em kg,
+  descanso em segundos (com atalhos 30–120s) e observação; na ficha,
+  tudo continua editável, com o resumo do item. Na execução, o aluno vê
+  o prescrito e a observação e registra, série a série, as repetições
+  feitas e a carga usada; ao finalizar, volume, histórico, progresso e
+  o levantamento do Instagram usam o que foi realmente feito.
 - Contas de teste: `personal@difit.app` e `aluno@difit.app`, senha `difit123`.
 
 **Servidor entre aparelhos (v18):** com a URL do Apps Script em

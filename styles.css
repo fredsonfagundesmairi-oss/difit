@@ -757,3 +757,29 @@ border:1px solid var(--edge);resize:vertical;box-sizing:border-box}
 .hist-share{flex:0 0 auto;width:42px;height:42px;border-radius:14px;border:1px solid var(--edge);
 background:var(--card2);font-size:19px;cursor:pointer}
 .hist-share:active{transform:scale(.95)}
+
+/* ===== exercício na ficha: séries, reps, carga, descanso, observação ===== */
+.builder-note{display:block;margin-top:10px;font-size:12px}
+.builder-note input{margin-top:5px}
+.builder-resumo{display:block;margin-top:8px;color:var(--muted);font-weight:600}
+.ex-card{max-height:92dvh;overflow:auto}
+.ex-head{display:flex;gap:13px;align-items:center;margin-bottom:6px}
+.ex-head h3{margin:0 34px 4px 0}
+.ex-head .sub{margin:0}
+.ex-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
+.ex-grid label{margin:0;font-size:12.5px}
+.ex-grid input{margin-top:5px;text-align:center;font-size:17px;font-weight:600}
+.ex-rest-chips{margin:10px 0 2px;flex-wrap:wrap;overflow:visible}
+.ex-resumo{margin-top:12px;font-weight:700;color:var(--accent)}
+html[data-theme=light] .ex-resumo{color:var(--accent-deep)}
+.set-head{display:grid;grid-template-columns:36px 1fr 76px 104px;gap:10px;
+padding:12px 0 2px;color:var(--muted);font-size:11px;font-weight:700;
+text-transform:uppercase;letter-spacing:.4px;text-align:center}
+.set-row input{width:76px}
+.set-load{display:flex;align-items:center;gap:5px}
+.set-load input{width:76px}
+.set-load span{color:var(--muted);font-weight:600}
+@media (max-width:380px){
+  .set-head{grid-template-columns:36px 1fr 64px 92px;gap:7px}
+  .set-row{gap:7px}.set-row input,.set-load input{width:64px;padding:11px 3px}
+}
