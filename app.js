@@ -14,8 +14,9 @@
       versão + service worker novo assume e a página recarrega) e mostra
       a telinha de novidades uma vez por versão. Nunca publicar versão
       nova sem os tópicos e sem subir o version.json. */
-const APP_VERSION='22';
+const APP_VERSION='23';
 const NOVIDADES_ATUALIZACAO=[
+ 'Os exercícios de Peito agora mostram o vídeo da Diana direto na lista, substituindo as animações antigas — toque para assistir em tela maior.',
  'Novos vídeos dos exercícios de Peito com a personagem da personal Diana, logo do DiFit na blusa e músculos trabalhados em destaque: toque no exercício para assistir.',
  'A opção de testar foi retirada da tela de entrada — agora é só entrar com sua conta ou iniciar uma avaliação.',
  'Nova logo do DiFit — o D com a silhueta laranja — na entrada, na barra superior, no ícone do aplicativo e nas artes de conquista e do Instagram.',
@@ -118,6 +119,7 @@ const GIF_BASE='exercicios/';
 const VIDEO_EX=new Set(['bench-press','incline-db-press','pec-deck','push-up']);
 function exThumb(e,cls){
   if(!e||!e.gif)return `<div class="ex-thumb ${cls||''}">▶</div>`;
+  if(VIDEO_EX.has(e.gif))return `<button type="button" class="ex-thumb gif video ${cls||''}" onclick="showGif('${e.id}')" aria-label="Ver vídeo de ${esc(e.name)}"><video src="${GIF_BASE}videos/${e.gif}.mp4" poster="${GIF_BASE}videos/${e.gif}.jpg" autoplay loop muted playsinline preload="metadata"></video></button>`;
   const img=(pose,extra)=>`<img src="${GIF_BASE}${e.gif}-${pose}.webp" alt="" loading="lazy" class="${extra}" onerror="this.remove()">`;
   return `<button type="button" class="ex-thumb gif ${cls||''}" onclick="showGif('${e.id}')" aria-label="Ver animação de ${esc(e.name)}">▶${img(e.poses===1?'main':'start','pose-a')}${e.poses===2?img('peak','pose-b'):''}</button>`;
 }
@@ -127,7 +129,7 @@ window.showGif=id=>{
   m=document.createElement('div');m.id='gif-modal';m.className='gif-modal';
   const temVideo=VIDEO_EX.has(e.gif);
   m.innerHTML=`<div class="gif-card"><button class="gif-close" onclick="document.querySelector('#gif-modal').remove()" aria-label="Fechar">×</button>
-  ${temVideo?`<video class="ex-video" src="${GIF_BASE}videos/${e.gif}.mp4" autoplay loop muted playsinline controls poster="${GIF_BASE}${e.gif}-start.webp"></video>`
+  ${temVideo?`<video class="ex-video" src="${GIF_BASE}videos/${e.gif}.mp4" autoplay loop muted playsinline controls poster="${GIF_BASE}videos/${e.gif}.jpg"></video>`
   :`<div class="ex-thumb gif big">▶<img src="${GIF_BASE}${e.gif}-${e.poses===1?'main':'start'}.webp" alt="${esc(e.name)}" class="pose-a" onerror="this.remove()">${e.poses===2?`<img src="${GIF_BASE}${e.gif}-peak.webp" alt="" class="pose-b" onerror="this.remove()">`:''}</div>`}
   <h3>${esc(e.name)}</h3><small>${esc(e.group)} · ${esc(e.equip)}</small>
   ${temVideo?'<p class="credit">Vídeo DiFit · músculos trabalhados em destaque</p>':'<p class="credit">Exercise data by <a href="https://repdb.co" rel="nofollow" target="_blank">RepDB (repdb.co)</a></p>'}</div>`;
