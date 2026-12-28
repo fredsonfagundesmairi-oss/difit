@@ -35,6 +35,28 @@ cobranças e mensagens.
   iPhone/Safari (a Apple não permite instalar por botão) abre uma folha curta
   com os 2 passos (Compartilhar → Adicionar à Tela de Início). Já instalado,
   o botão mostra “Aplicativo instalado”.
+- **Senha:** olho para ver/ocultar em todos os campos de senha; “Salvar para
+  o próximo acesso” guarda e-mail/perfil e mantém a sessão neste aparelho
+  (a senha nunca é guardada em texto puro pelo app — quem salva com
+  segurança é o próprio celular, via autocomplete). “Esqueci minha senha”:
+  o aluno solicita e o pedido chega ao personal (alerta no início dele e no
+  cartão “Senha do aluno”), que redefine e passa a nova; o personal pede
+  orientação pelos botões de contato, pois sem servidor não há e-mail
+  automático de recuperação.
+- **Quero começar (avaliação inicial):** na entrada, quem quer treinar
+  preenche nome, WhatsApp, e-mail, idade, peso/altura, objetivo, nível,
+  lesões/limitações, dias e horário, e solicita o acesso (senha desejada
+  opcional). Fica como solicitação pendente para o personal (aviso no
+  início, em Meus alunos e na tela Mais), que aprova, cria o aluno a partir
+  da avaliação, define a senha inicial e envia o acesso (WhatsApp/copiar).
+  Como os dados são locais, o interessado também pode enviar a avaliação
+  pelos botões de contato (WhatsApp/e-mail ocultos).
+- **Conquistas e redes sociais:** sequência de dias (🔥), meta da semana,
+  medalhas e frase motivacional do dia no início do aluno; ao concluir o
+  treino, celebração com confetes e **cartão de conquista** em imagem
+  1080×1920 (stories) gerado no aparelho com a marca DiFit e o link, para
+  compartilhar/baixar e postar no Instagram/WhatsApp; botão **Convidar um
+  amigo** (início, progresso e tela Mais) com texto pronto e link.
 - Contas de teste: `personal@difit.app` e `aluno@difit.app`, senha `difit123`.
 
 **Limite desta versão:** os dados (inclusive comprovantes) ficam neste aparelho,

@@ -516,3 +516,78 @@ background:var(--accent);color:#fff;font-weight:700;font-size:15px}
 .install-ico{flex:0 0 auto;width:52px;height:52px;border-radius:16px;display:grid;place-items:center;
 color:var(--accent);background:var(--card2);border:1px solid var(--edge)}
 html[data-theme=light] .install-sheet{background:rgba(24,48,72,.24)}
+
+
+/* ===== senha: olho, salvar acesso, esqueci ===== */
+.pass-wrap{position:relative}
+.pass-wrap input{padding-right:54px}
+.eye-btn{position:absolute;right:6px;top:50%;transform:translateY(-50%);
+width:42px;height:42px;display:grid;place-items:center;border:0;border-radius:12px;
+background:transparent;color:var(--muted)}
+.eye-btn:active{color:var(--accent);transform:translateY(-50%) scale(.94)}
+html[data-theme=light] .eye-btn{color:rgba(52,74,94,.72)}
+.auth-options{display:flex;align-items:center;justify-content:space-between;
+gap:12px;flex-wrap:wrap;margin-top:14px}
+.auth-options .remember-line{margin:0;font-size:14.5px}
+.auth-options .link{font-size:14.5px;padding:6px 0}
+.remember-hint{font-size:13px;margin:8px 0 0}
+.forgot-sheet .demo{margin-top:14px}
+.forgot-sheet .contato-row{margin-top:4px}
+
+
+/* ===== quero começar: avaliação inicial ===== */
+.quero-comecar{margin-top:14px;border-color:rgba(255,106,0,.55);color:var(--accent)}
+html[data-theme=light] .quero-comecar{color:var(--accent-deep)}
+.avaliacao-card{max-height:92dvh;overflow-y:auto}
+.avaliacao-card textarea{resize:vertical}
+.dias-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.dia-chip{margin:0;cursor:pointer}
+.dia-chip input{position:absolute;opacity:0;width:0;height:0}
+.dia-chip span{display:inline-block;padding:10px 14px;border-radius:999px;font-weight:600;
+color:var(--muted);background:var(--card2);border:1px solid var(--edge);transition:.18s}
+.dia-chip input:checked+span{color:#fff;background:var(--accent);border-color:transparent}
+html[data-theme=light] .dia-chip span{background:#ffffff;color:rgba(52,74,94,.78);
+border-color:rgba(24,60,92,.16)}
+html[data-theme=light] .dia-chip input:checked+span{color:#fff;
+background:linear-gradient(135deg,#ff7d1c,var(--accent))}
+
+
+/* ===== conquistas, cartão social, microinterações ===== */
+.motiva-card{background:linear-gradient(150deg,rgba(255,106,0,.16),rgba(255,149,0,.05) 60%,transparent);
+border-color:rgba(255,106,0,.38)}
+.motiva-frase{font-size:17px;font-weight:500;line-height:1.45;margin:0 0 12px}
+.motiva-row{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;color:var(--muted);font-size:14px}
+.motiva-row b{color:var(--ink)}
+.medalhas{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.medalha{padding:8px 13px;border-radius:999px;font-size:13.5px;font-weight:600;
+color:var(--accent);background:var(--card2);border:1px solid rgba(255,106,0,.40)}
+html[data-theme=light] .medalha{color:var(--accent-deep);background:#fff3e9}
+.cartao-card{max-height:92dvh;overflow-y:auto;text-align:center}
+.cartao-img{width:min(300px,78vw);aspect-ratio:9/16;object-fit:cover;border-radius:22px;
+border:1px solid var(--edge);box-shadow:0 18px 44px rgba(0,0,0,.45);margin-top:6px}
+.celebra-card{position:relative;overflow:hidden}
+.celebra-emoji{font-size:58px;line-height:1;animation:pop .55s cubic-bezier(.2,1.6,.4,1)}
+@keyframes pop{from{transform:scale(.3);opacity:0}to{transform:scale(1);opacity:1}}
+.confetti{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.confetti i{position:absolute;top:-14px;width:9px;height:15px;border-radius:3px;
+background:var(--accent);opacity:0;animation:confetti-fall 1.9s ease-in forwards}
+.confetti i:nth-child(3n){background:var(--accent2)}
+.confetti i:nth-child(4n){background:#fff}
+.confetti i:nth-child(1){left:6%;animation-delay:.05s}.confetti i:nth-child(2){left:14%;animation-delay:.22s}
+.confetti i:nth-child(3){left:22%;animation-delay:.1s}.confetti i:nth-child(4){left:30%;animation-delay:.34s}
+.confetti i:nth-child(5){left:38%;animation-delay:.16s}.confetti i:nth-child(6){left:46%;animation-delay:.42s}
+.confetti i:nth-child(7){left:54%;animation-delay:.08s}.confetti i:nth-child(8){left:62%;animation-delay:.28s}
+.confetti i:nth-child(9){left:70%;animation-delay:.14s}.confetti i:nth-child(10){left:78%;animation-delay:.38s}
+.confetti i:nth-child(11){left:86%;animation-delay:.2s}.confetti i:nth-child(12){left:93%;animation-delay:.3s}
+.confetti i:nth-child(13){left:10%;animation-delay:.5s}.confetti i:nth-child(14){left:34%;animation-delay:.55s}
+.confetti i:nth-child(15){left:50%;animation-delay:.48s}.confetti i:nth-child(16){left:66%;animation-delay:.6s}
+.confetti i:nth-child(17){left:82%;animation-delay:.52s}.confetti i:nth-child(18){left:97%;animation-delay:.44s}
+@keyframes confetti-fall{0%{transform:translateY(0) rotate(0);opacity:1}
+100%{transform:translateY(560px) rotate(560deg);opacity:0}}
+/* microinterações: entrada suave e toque com resposta */
+.screen .card,.screen .item,.screen .stat,.screen .menu-tile{animation:rise .38s ease both}
+.screen .card:nth-of-type(2),.screen .item:nth-of-type(2){animation-delay:.04s}
+.screen .card:nth-of-type(3),.screen .item:nth-of-type(3){animation-delay:.08s}
+.btn,.menu-tile,.item,.chip,.dia-chip span{transition:transform .15s ease,filter .15s ease,background .2s ease}
+.btn:active,.menu-tile:active,.item:active{transform:scale(.975)}
+@media(prefers-reduced-motion:reduce){.confetti i,.celebra-emoji,.screen .card,.screen .item{animation:none}}
