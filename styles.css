@@ -784,3 +784,5 @@ text-transform:uppercase;letter-spacing:.4px;text-align:center}
   .set-head{grid-template-columns:36px 1fr 64px 92px;gap:7px}
   .set-row{gap:7px}.set-row input,.set-load input{width:64px;padding:11px 3px}
 }
+
+.ex-video{width:100%;max-height:62vh;aspect-ratio:9/16;object-fit:cover;border-radius:18px;background:#000;display:block}

@@ -14,8 +14,10 @@
       versão + service worker novo assume e a página recarrega) e mostra
       a telinha de novidades uma vez por versão. Nunca publicar versão
       nova sem os tópicos e sem subir o version.json. */
-const APP_VERSION='21';
+const APP_VERSION='22';
 const NOVIDADES_ATUALIZACAO=[
+ 'Novos vídeos dos exercícios de Peito com a personagem da personal Diana, logo do DiFit na blusa e músculos trabalhados em destaque: toque no exercício para assistir.',
+ 'A opção de testar foi retirada da tela de entrada — agora é só entrar com sua conta ou iniciar uma avaliação.',
  'Nova logo do DiFit — o D com a silhueta laranja — na entrada, na barra superior, no ícone do aplicativo e nas artes de conquista e do Instagram.',
  'A logo se adapta ao tema: D branco no escuro, D preto no claro. Todo o resto continua como estava.',
  'Ao adicionar um exercício à ficha, o personal já define séries, repetições, carga (kg), descanso e observação — e pode editar depois na ficha.',
@@ -110,6 +112,10 @@ const exById=id=>allExercises().find(e=>e.id===id)||{name:'Exercício',group:'',
 /* Animações dos exercícios: ilustrações RepDB (free tier, uso no app com crédito).
    Duas poses (início/pico) em crossfade = efeito GIF; pose única fica estática. */
 const GIF_BASE='exercicios/';
+/* Vídeos próprios do DiFit (personagem da personal Diana, músculos em destaque),
+   salvos por exercício em exercicios/videos/<slug>.mp4. Grupo Peito aprovado
+   em 28/12/2026; demais grupos entram conforme forem aprovados. */
+const VIDEO_EX=new Set(['bench-press','incline-db-press','pec-deck','push-up']);
 function exThumb(e,cls){
   if(!e||!e.gif)return `<div class="ex-thumb ${cls||''}">▶</div>`;
   const img=(pose,extra)=>`<img src="${GIF_BASE}${e.gif}-${pose}.webp" alt="" loading="lazy" class="${extra}" onerror="this.remove()">`;
@@ -119,10 +125,12 @@ window.showGif=id=>{
   const e=exById(id);if(!e.gif)return;
   let m=document.querySelector('#gif-modal');if(m)m.remove();
   m=document.createElement('div');m.id='gif-modal';m.className='gif-modal';
+  const temVideo=VIDEO_EX.has(e.gif);
   m.innerHTML=`<div class="gif-card"><button class="gif-close" onclick="document.querySelector('#gif-modal').remove()" aria-label="Fechar">×</button>
-  <div class="ex-thumb gif big">▶<img src="${GIF_BASE}${e.gif}-${e.poses===1?'main':'start'}.webp" alt="${esc(e.name)}" class="pose-a" onerror="this.remove()">${e.poses===2?`<img src="${GIF_BASE}${e.gif}-peak.webp" alt="" class="pose-b" onerror="this.remove()">`:''}</div>
+  ${temVideo?`<video class="ex-video" src="${GIF_BASE}videos/${e.gif}.mp4" autoplay loop muted playsinline controls poster="${GIF_BASE}${e.gif}-start.webp"></video>`
+  :`<div class="ex-thumb gif big">▶<img src="${GIF_BASE}${e.gif}-${e.poses===1?'main':'start'}.webp" alt="${esc(e.name)}" class="pose-a" onerror="this.remove()">${e.poses===2?`<img src="${GIF_BASE}${e.gif}-peak.webp" alt="" class="pose-b" onerror="this.remove()">`:''}</div>`}
   <h3>${esc(e.name)}</h3><small>${esc(e.group)} · ${esc(e.equip)}</small>
-  <p class="credit">Exercise data by <a href="https://repdb.co" rel="nofollow" target="_blank">RepDB (repdb.co)</a></p></div>`;
+  ${temVideo?'<p class="credit">Vídeo DiFit · músculos trabalhados em destaque</p>':'<p class="credit">Exercise data by <a href="https://repdb.co" rel="nofollow" target="_blank">RepDB (repdb.co)</a></p>'}</div>`;
   m.addEventListener('click',ev=>{if(ev.target===m)m.remove()});
   document.body.appendChild(m);
 };
@@ -1547,7 +1555,6 @@ function renderAuth(){
       <p class="center install-hint">Preencha a avaliação, o personal recebe e envia sua senha de acesso.</p>
     </div>
     ${installBtnHTML()}
-    <div class="demo auth-demo"><b>Para testar agora:</b> personal@difit.app · aluno@difit.app · senha <b>difit123</b></div>
     <p class="center auth-discreto">${cadastro
       ?`<button type="button" class="link" onclick="setAuth('login')">Já tenho conta — entrar</button>`
       :invite
