@@ -20,10 +20,13 @@ button,input,select,textarea{font:inherit}button{cursor:pointer}
 .screen{padding:22px 18px 122px;animation:rise .35s ease}
 @keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 .top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px}
-.logo{display:flex;align-items:center;gap:10px;font-weight:600;font-size:26px;letter-spacing:-.5px}
-.logo-mark{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;
-font-size:21px;font-weight:700;color:#fff;background:var(--accent)}
-.logo span{color:var(--accent)}
+.logo{display:flex;align-items:center}
+.logo-img{height:50px;width:auto;display:block}
+html[data-theme=light] .logo{background:#000;border-radius:14px;padding:5px 10px}
+.hero-top{display:flex;justify-content:flex-end}
+.logo-hero{text-align:center;margin:0 0 16px}
+.logo-hero img{width:min(185px,56vw);height:auto;display:inline-block}
+html[data-theme=light] .logo-hero img{background:#000;border-radius:24px;padding:16px 22px}
 h1{font-size:32px;font-weight:300;line-height:1.12;margin:0 0 7px;letter-spacing:-.5px}
 h1 b,h1 strong{font-weight:600}
 h2{font-size:19px;font-weight:600;margin:24px 0 11px;letter-spacing:-.2px}

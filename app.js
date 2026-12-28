@@ -87,7 +87,7 @@ const ICONS={
  progresso:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg>',
  mais:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg>'};
 
-function logo(){return `<div class="logo"><div class="logo-mark">D</div><div>Di<span>Fit</span></div></div>`}
+function logo(){return `<div class="logo"><img class="logo-img" src="logo-difit-horizontal.png?v=6" alt="DiFit Personal Trainer"></div>`}
 function nav(){
   const items=[['inicio','Início'],['treinos','Treinos'],['exercicios','Exercícios'],['progresso','Progresso'],['mais','Mais']];
   return `<nav class="nav">${items.map(([v,l])=>`<button class="${view===v?'on':''}" onclick="go('${v}')">${ICONS[v]}${l}</button>`).join('')}</nav>`;
@@ -113,8 +113,9 @@ function renderAuth(){
   const invite=new URLSearchParams(location.search).get('convite');
   if(invite)authRole='aluno';
   $('#app').innerHTML=`<main class="screen">
-    <div class="hero"><div class="top" style="margin:0">${logo()}<button class="theme-btn" onclick="toggleTheme()" aria-label="Alternar tema">${theme==='dark'?'☀':'☾'}</button></div>
-      <h1 class="mt">Seu treino,<br>simples de seguir.</h1>
+    <div class="hero"><div class="hero-top"><button class="theme-btn" onclick="toggleTheme()" aria-label="Alternar tema">${theme==='dark'?'☀':'☾'}</button></div>
+      <div class="logo-hero"><img src="logo-difit.png?v=6" alt="DiFit Personal Trainer"></div>
+      <h1>Seu treino,<br>simples de seguir.</h1>
       <p class="sub">Personal monta. Aluno executa. Os dois acompanham a evolução.</p></div>
     <div class="seg">
       <button class="${authMode==='login'?'on':''}" onclick="setAuth('login')">Entrar</button>
