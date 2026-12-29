@@ -176,10 +176,13 @@ background:var(--card);border:1px solid var(--edge);box-shadow:var(--shadow)}
 /* animação do exercício (duas poses em crossfade, efeito GIF) */
 .ex-thumb.gif{position:relative;overflow:hidden;padding:0;cursor:pointer}
 .ex-thumb.gif img,.ex-thumb.gif video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.ex-thumb.gif .pose-b{opacity:0;animation:poseFade 2.4s ease-in-out infinite}
-@keyframes poseFade{0%,38%{opacity:0}50%,88%{opacity:1}100%{opacity:0}}
-.ex-thumb.gif .pose-a.single{animation:posePulse 2.4s ease-in-out infinite}
-@keyframes posePulse{0%,100%{transform:scale(1)}50%{transform:scale(1.08)}}
+/* Looping dirigido por JS (classe .peak alternada a cada 650ms só nos
+   thumbs visíveis): não depende de animação CSS, que a regra global de
+   prefers-reduced-motion acima desligava no aparelho do usuário. */
+.ex-thumb.gif .pose-b{opacity:0;transition:opacity .25s ease}
+.ex-thumb.gif.peak .pose-b{opacity:1}
+.ex-thumb.gif .pose-a.single{transition:transform .45s ease}
+.ex-thumb.gif.peak .pose-a.single{transform:scale(1.09)}
 .ex-thumb.small{width:52px;height:52px;flex:0 0 52px;border-radius:14px}
 .ex-thumb.big{width:min(300px,78vw);height:min(300px,78vw);flex:none;margin:0 auto;border-radius:22px;font-size:34px}
 .gif-modal{position:fixed;inset:0;z-index:70;display:grid;place-items:center;padding:20px;

@@ -14,8 +14,9 @@
       versão + service worker novo assume e a página recarrega) e mostra
       a telinha de novidades uma vez por versão. Nunca publicar versão
       nova sem os tópicos e sem subir o version.json. */
-const APP_VERSION='33';
+const APP_VERSION='34';
 const NOVIDADES_ATUALIZACAO=[
+ 'Correção: as animações dos exercícios agora se movem em looping automático na lista e na tela ampliada, igual a GIF — antes podiam ficar paradas em alguns aparelhos.',
  'Todos os exercícios agora têm movimento na lista: quem ainda não tem vídeo da Diana mostra animação ilustrada em looping; toque para ver maior. Os vídeos da Diana vão substituindo as animações aos poucos.',
  'Busca de exercícios por Grupos musculares e Categorias, em dois seletores lado a lado que combinam entre si — Peito, Dorsal, Bíceps, Tríceps, Inferiores, Ombros, Abdômen e Antebraço; Musculação, Aeróbico, Funcional, Alongamento, Em casa, Mobilidade, Elástico, MAT Pilates e Laboral.',
  'Biblioteca bem maior: novos exercícios de Alongamento, Mobilidade, MAT Pilates, Laboral, Elástico, Funcional, Aeróbico e Em casa, em máquinas e livres, para montar fichas mais completas.',
@@ -318,8 +319,21 @@ window.showGif=id=>{
   <h3>${esc(e.name)}</h3><small>${esc(e.mgroup||e.group)} · ${esc(e.equip)}${e.cats&&e.cats.length?' · '+esc(e.cats.join(', ')):''}</small>
   ${temVideo?'<p class="credit">Vídeo DiFit · músculos trabalhados em destaque</p>':'<p class="credit">Exercise data by <a href="https://repdb.co" rel="nofollow" target="_blank">RepDB (repdb.co)</a></p>'}</div>`;
   m.addEventListener('click',ev=>{if(ev.target===m)m.remove()});
-  document.body.appendChild(m);
+  document.body.appendChild(m);ativarAnimacoes();
 };
+
+/* Looping das animações (efeito GIF): alterna a classe .peak a cada
+   650ms apenas nos thumbs visíveis na tela (IntersectionObserver),
+   pausando os fora da tela — lista longa sem custo. JS em vez de
+   animação CSS porque a regra global de prefers-reduced-motion
+   desligava o crossfade em alguns aparelhos (bug v33). */
+const animVisiveis=new Set();
+const animObserver=('IntersectionObserver' in window)?new IntersectionObserver(es=>{es.forEach(en=>{if(en.isIntersecting)animVisiveis.add(en.target);else{animVisiveis.delete(en.target);en.target.classList.remove('peak')}})},{rootMargin:'80px'}):null;
+let animTimer=null;
+function ativarAnimacoes(){
+  document.querySelectorAll('.ex-thumb.gif:not(.video)').forEach(el=>{if(animObserver)animObserver.observe(el);else animVisiveis.add(el)});
+  if(!animTimer)animTimer=setInterval(()=>{if(document.hidden)return;animVisiveis.forEach(el=>{if(el.isConnected)el.classList.toggle('peak');else animVisiveis.delete(el)})},650);
+}
 
 const myAlunos=()=>DB.users.filter(u=>u.role==='aluno'&&u.personalId===session);
 const toast=t=>{const el=$('#toast');el.textContent=t;el.classList.add('show');setTimeout(()=>el.classList.remove('show'),3000)};
@@ -1113,7 +1127,7 @@ function render(){
     <div class="spinner" aria-hidden="true"></div>
     <h3>Lendo seu comprovante…</h3>
     <p class="sub">Reconhecendo valor, destinatário e data para liberar seu acesso. Pode levar alguns segundos.</p></div></div>`:''}`;
-  document.body.classList.toggle('has-mini',!!miniPlayer());
+  document.body.classList.toggle('has-mini',!!miniPlayer());ativarAnimacoes();
   if(view==='executar'&&exec){const tick=()=>{const el=$('#elapsed');if(!el)return;const s2=Math.floor((Date.now()-exec.started)/1000);el.textContent=Math.floor(s2/60)+'m '+String(s2%60).padStart(2,'0')+'s'};tick();elapsedInt=setInterval(tick,1000)}
 }
 
