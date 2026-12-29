@@ -14,8 +14,9 @@
       versão + service worker novo assume e a página recarrega) e mostra
       a telinha de novidades uma vez por versão. Nunca publicar versão
       nova sem os tópicos e sem subir o version.json. */
-const APP_VERSION='28';
+const APP_VERSION='29';
 const NOVIDADES_ATUALIZACAO=[
+ 'Novos vídeos de Tríceps com a Diana — tríceps na polia, tríceps testa e mergulho no banco — visíveis de cara na lista de exercícios; toque para assistir maior.',
  'Novos vídeos com a Diana — Ombros (desenvolvimento, elevação lateral e elevação frontal), Bíceps (rosca direta, alternada e martelo) e agachamento sumô refeito mostrando o posicionamento do corpo — visíveis de cara na lista de exercícios; toque para assistir maior.',
  'Novos vídeos com a Diana — stiff, agachamento sumô e levantamento terra sumô — visíveis de cara na lista de exercícios; toque para assistir maior.',
  'Novos vídeos de Pernas com a Diana — leg press 45°, cadeira extensora, mesa flexora, afundo com halteres e panturrilha — visíveis de cara na lista de exercícios; toque para assistir maior.',
@@ -190,7 +191,7 @@ const GIF_BASE='exercicios/';
    salvos por exercício em exercicios/videos/<slug>.mp4. Peito e Agachamento
    aprovados em 28/12/2026; Costas e Pernas (6 segundos, movimento completo) aprovados
    em 29/12/2026; demais grupos entram conforme forem aprovados. */
-const VIDEO_EX=new Set(['bench-press','incline-db-press','pec-deck','push-up','squat','lat-pulldown','barbell-row','seated-cable-row','deadlift','leg-press','leg-extension','leg-curl','db-lunge','standing-calf-raise','romanian-deadlift','sumo-squat','sumo-deadlift','dumbbell-shoulder-press','lateral-raise','dumbbell-front-raise','barbell-curl','bicep-curl','hammer-curl']);
+const VIDEO_EX=new Set(['bench-press','incline-db-press','pec-deck','push-up','squat','lat-pulldown','barbell-row','seated-cable-row','deadlift','leg-press','leg-extension','leg-curl','db-lunge','standing-calf-raise','romanian-deadlift','sumo-squat','sumo-deadlift','dumbbell-shoulder-press','lateral-raise','dumbbell-front-raise','barbell-curl','bicep-curl','hammer-curl','tricep-pushdown','skull-crusher','bench-dips']);
 function exThumb(e,cls){
   if(!e||!e.gif)return `<div class="ex-thumb ${cls||''}">▶</div>`;
   if(VIDEO_EX.has(e.gif))return `<button type="button" class="ex-thumb gif video ${cls||''}" onclick="showGif('${e.id}')" aria-label="Ver vídeo de ${esc(e.name)}"><video src="${GIF_BASE}videos/${e.gif}.mp4" poster="${GIF_BASE}videos/${e.gif}.jpg" autoplay loop muted playsinline preload="metadata"></video></button>`;
