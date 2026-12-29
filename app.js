@@ -14,8 +14,9 @@
       versão + service worker novo assume e a página recarrega) e mostra
       a telinha de novidades uma vez por versão. Nunca publicar versão
       nova sem os tópicos e sem subir o version.json. */
-const APP_VERSION='26';
+const APP_VERSION='27';
 const NOVIDADES_ATUALIZACAO=[
+ 'Novos vídeos com a Diana — stiff, agachamento sumô e levantamento terra sumô — visíveis de cara na lista de exercícios; toque para assistir maior.',
  'Novos vídeos de Pernas com a Diana — leg press 45°, cadeira extensora, mesa flexora, afundo com halteres e panturrilha — visíveis de cara na lista de exercícios; toque para assistir maior.',
  'Biblioteca de exercícios bem maior: muitas variações novas em todos os grupos musculares para montar fichas mais completas.',
  'Novos vídeos de Costas com a Diana — puxada frontal, remada curvada, remada baixa e levantamento terra — visíveis de cara na lista de exercícios; toque para assistir maior.',
@@ -188,7 +189,7 @@ const GIF_BASE='exercicios/';
    salvos por exercício em exercicios/videos/<slug>.mp4. Peito e Agachamento
    aprovados em 28/12/2026; Costas e Pernas (6 segundos, movimento completo) aprovados
    em 29/12/2026; demais grupos entram conforme forem aprovados. */
-const VIDEO_EX=new Set(['bench-press','incline-db-press','pec-deck','push-up','squat','lat-pulldown','barbell-row','seated-cable-row','deadlift','leg-press','leg-extension','leg-curl','db-lunge','standing-calf-raise']);
+const VIDEO_EX=new Set(['bench-press','incline-db-press','pec-deck','push-up','squat','lat-pulldown','barbell-row','seated-cable-row','deadlift','leg-press','leg-extension','leg-curl','db-lunge','standing-calf-raise','romanian-deadlift','sumo-squat','sumo-deadlift']);
 function exThumb(e,cls){
   if(!e||!e.gif)return `<div class="ex-thumb ${cls||''}">▶</div>`;
   if(VIDEO_EX.has(e.gif))return `<button type="button" class="ex-thumb gif video ${cls||''}" onclick="showGif('${e.id}')" aria-label="Ver vídeo de ${esc(e.name)}"><video src="${GIF_BASE}videos/${e.gif}.mp4" poster="${GIF_BASE}videos/${e.gif}.jpg" autoplay loop muted playsinline preload="metadata"></video></button>`;
