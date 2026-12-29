@@ -14,8 +14,10 @@
       versão + service worker novo assume e a página recarrega) e mostra
       a telinha de novidades uma vez por versão. Nunca publicar versão
       nova sem os tópicos e sem subir o version.json. */
-const APP_VERSION='25';
+const APP_VERSION='26';
 const NOVIDADES_ATUALIZACAO=[
+ 'Novos vídeos de Pernas com a Diana — leg press 45°, cadeira extensora, mesa flexora, afundo com halteres e panturrilha — visíveis de cara na lista de exercícios; toque para assistir maior.',
+ 'Biblioteca de exercícios bem maior: muitas variações novas em todos os grupos musculares para montar fichas mais completas.',
  'Novos vídeos de Costas com a Diana — puxada frontal, remada curvada, remada baixa e levantamento terra — visíveis de cara na lista de exercícios; toque para assistir maior.',
  'O Agachamento livre também ganhou o vídeo da Diana, visível de cara na lista de exercícios — toque para assistir maior.',
  'Os exercícios de Peito agora mostram o vídeo da Diana direto na lista, substituindo as animações antigas — toque para assistir em tela maior.',
@@ -56,7 +58,74 @@ const EXERCISES=[
  ['Prancha abdominal','Abdômen','Peso corporal','plank',1],['Abdominal supra','Abdômen','Peso corporal','crunches',2],['Elevação de pernas','Abdômen','Peso corporal','lying-leg-raise',2],
  ['Esteira caminhada inclinada','Cardio','Esteira','incline-treadmill-walk',1],['Bicicleta ergométrica','Cardio','Bike','stationary-bike',1],['Elíptico','Cardio','Máquina','elliptical-trainer',1],
  ['Stiff','Glúteos','Barra','romanian-deadlift',2],['Elevação pélvica','Glúteos','Barra','hip-thrust',2],['Cadeira abdutora','Glúteos','Máquina','hip-abduction',2],
- ['Spinning intervalado','Cardio','Bike','cycling',1],['Remo ergômetro','Cardio','Máquina','rowing-machine',2]
+ ['Spinning intervalado','Cardio','Bike','cycling',1],['Remo ergômetro','Cardio','Máquina','rowing-machine',2],
+ /* Variações acrescentadas em 29/12/2026 a pedido do Fredson (lista
+    expandida para aprovação dele antes de publicar). Ficam no fim da
+    lista para NÃO mudar os ids ex0–ex33 já usados nas fichas salvas.
+    Sem vídeo ainda: a miniatura mostra ▶ até o vídeo da Diana ser
+    gerado, aprovado e o slug entrar em VIDEO_EX. */
+ ['Supino reto com halteres','Peito','Halteres','db-bench-press',2],['Supino inclinado com barra','Peito','Barra','incline-barbell-press',2],['Crucifixo com halteres','Peito','Halteres','db-fly',2],['Crossover na polia','Peito','Polia','cable-crossover',2],
+ ['Puxada pegada neutra','Costas','Polia','neutral-grip-pulldown',2],['Puxada pegada supinada','Costas','Polia','underhand-pulldown',2],['Remada unilateral com halter','Costas','Halteres','one-arm-db-row',2],['Remada cavalinho','Costas','Barra','t-bar-row',2],['Pullover na polia','Costas','Polia','cable-pullover',2],
+ ['Agachamento búlgaro','Pernas','Halteres','bulgarian-split-squat',2],['Hack machine','Pernas','Máquina','hack-squat',2],['Agachamento sumô','Pernas','Halteres','sumo-squat',2],['Cadeira flexora','Pernas','Máquina','seated-leg-curl',2],['Cadeira adutora','Pernas','Máquina','hip-adduction',2],['Panturrilha sentado','Pernas','Máquina','seated-calf-raise',2],
+ ['Desenvolvimento com barra','Ombros','Barra','barbell-shoulder-press',2],['Elevação lateral na polia','Ombros','Polia','cable-lateral-raise',2],['Crucifixo inverso','Ombros','Máquina','reverse-fly',2],['Encolhimento com halteres','Ombros','Halteres','db-shrug',2],
+ ['Rosca Scott','Bíceps','Barra','preacher-curl',2],['Rosca inclinada','Bíceps','Halteres','incline-db-curl',2],['Rosca concentrada','Bíceps','Halteres','concentration-curl',2],
+ ['Tríceps francês','Tríceps','Halteres','overhead-tricep-extension',2],['Tríceps coice','Tríceps','Halteres','tricep-kickback',2],['Paralelas','Tríceps','Peso corporal','parallel-bar-dips',2],
+ ['Abdominal infra','Abdômen','Peso corporal','reverse-crunch',2],['Prancha lateral','Abdômen','Peso corporal','side-plank',1],['Abdominal na polia','Abdômen','Polia','cable-crunch',2],['Abdominal russo','Abdômen','Peso corporal','russian-twist',2],
+ ['Coice de glúteo na polia','Glúteos','Polia','cable-glute-kickback',2],['Abdução de quadril na polia','Glúteos','Polia','cable-hip-abduction',2],['Abdução diagonal na polia','Glúteos','Polia','cable-diagonal-abduction',2],['Ponte de glúteo','Glúteos','Peso corporal','glute-bridge',2],['Elevação pélvica unilateral','Glúteos','Peso corporal','single-leg-hip-thrust',2],
+ ['Escada ergométrica','Cardio','Máquina','stair-climber',1],['Corda naval','Cardio','Corda','battle-ropes',2],['Esteira corrida','Cardio','Esteira','treadmill-run',1],
+ /* Varredura completa em 29/12/2026 a pedido do Fredson — quanto maior a
+    quantidade disponível, melhor para as alunas. Variações por grupo e
+    equipamento (barra, halteres, polia, máquinas, Smith, elástico,
+    kettlebell, peso corporal etc.), no fim da lista para NÃO mudar os ids
+    já usados nas fichas salvas. Sem vídeo ainda: miniatura ▶ até o vídeo
+    da Diana ser gerado e aprovado grupo por grupo. */
+ ['Supino declinado com barra','Peito','Barra','decline-barbell-press',2],['Supino declinado com halteres','Peito','Halteres','decline-db-press',2],['Supino reto no Smith','Peito','Smith','smith-bench-press',2],['Supino inclinado no Smith','Peito','Smith','smith-incline-press',2],
+ ['Supino na máquina','Peito','Máquina','machine-chest-press',2],['Crucifixo inclinado com halteres','Peito','Halteres','incline-db-fly',2],['Crucifixo na polia baixa','Peito','Polia','low-cable-fly',2],['Crucifixo na polia alta','Peito','Polia','high-cable-fly',2],
+ ['Crucifixo unilateral na polia','Peito','Polia','single-arm-cable-fly',2],['Pullover com halter','Peito','Halteres','db-pullover',2],['Flexão inclinada','Peito','Peso corporal','incline-push-up',2],['Flexão declinada','Peito','Peso corporal','decline-push-up',2],
+ ['Flexão com joelhos apoiados','Peito','Peso corporal','knee-push-up',2],['Flexão na parede','Peito','Peso corporal','wall-push-up',2],['Supino no chão com halteres','Peito','Halteres','db-floor-press',2],['Squeeze press com halteres','Peito','Halteres','squeeze-press',2],
+ ['Supino com kettlebell','Peito','Kettlebell','kettlebell-bench-press',2],['Supino com elástico','Peito','Elástico','band-chest-press',2],['Crucifixo com elástico','Peito','Elástico','band-chest-fly',2],['Press landmine','Peito','Barra','landmine-press',2],
+ ['Barra fixa','Costas','Peso corporal','pull-up',2],['Barra fixa assistida na máquina','Costas','Máquina','assisted-pull-up',2],['Barra fixa com elástico','Costas','Elástico','band-assisted-pull-up',2],['Puxada com triângulo','Costas','Polia','v-bar-pulldown',2],
+ ['Puxada pegada aberta','Costas','Polia','wide-grip-pulldown',2],['Puxada pegada fechada','Costas','Polia','close-grip-pulldown',2],['Puxada unilateral na polia','Costas','Polia','single-arm-lat-pulldown',2],['Remada na máquina','Costas','Máquina','machine-row',2],
+ ['Remada no Smith','Costas','Smith','smith-row',2],['Remada alta na polia','Costas','Polia','high-cable-row',2],['Remada unilateral na polia','Costas','Polia','single-arm-cable-row',2],['Remada invertida','Costas','Peso corporal','inverted-row',2],
+ ['Remada landmine','Costas','Barra','landmine-row',2],['Remada com kettlebell','Costas','Kettlebell','kettlebell-row',2],['Remada com elástico','Costas','Elástico','band-row',2],['Pullover com halter para costas','Costas','Halteres','db-pullover-back',2],
+ ['Hiperextensão lombar','Costas','Máquina','hyperextension',2],['Good morning com barra','Costas','Barra','good-morning',2],['Levantamento terra sumô','Costas','Barra','sumo-deadlift',2],['Levantamento terra com barra hexagonal','Costas','Barra','trap-bar-deadlift',2],
+ ['Encolhimento com barra','Costas','Barra','barbell-shrug',2],['Remada apoiada no banco inclinado','Costas','Halteres','chest-supported-db-row',2],['Agachamento no Smith','Pernas','Smith','smith-squat',2],['Agachamento frontal com barra','Pernas','Barra','front-squat',2],
+ ['Agachamento goblet','Pernas','Kettlebell','goblet-squat',2],['Agachamento na caixa','Pernas','Peso corporal','box-squat',2],['Agachamento isométrico na parede','Pernas','Peso corporal','wall-sit',1],['Leg press horizontal','Pernas','Máquina','horizontal-leg-press',2],
+ ['Leg press unilateral','Pernas','Máquina','single-leg-press',2],['Passada caminhando','Pernas','Halteres','walking-lunge',2],['Afundo reverso','Pernas','Halteres','reverse-lunge',2],['Afundo lateral','Pernas','Peso corporal','lateral-lunge',2],
+ ['Subida no banco','Pernas','Halteres','step-up',2],['Agachamento sissy','Pernas','Peso corporal','sissy-squat',2],['Flexão nórdica','Pernas','Peso corporal','nordic-curl',2],['Panturrilha no leg press','Pernas','Máquina','leg-press-calf-raise',2],
+ ['Panturrilha no Smith','Pernas','Smith','smith-calf-raise',2],['Panturrilha unilateral','Pernas','Peso corporal','single-leg-calf-raise',2],['Elevação de tibial anterior','Pernas','Peso corporal','tibialis-raise',2],['Agachamento com elástico','Pernas','Elástico','band-squat',2],
+ ['Adução de quadril na polia','Pernas','Polia','cable-hip-adduction',2],['Flexora em pé na polia','Pernas','Polia','standing-cable-leg-curl',2],['Cadeira extensora unilateral','Pernas','Máquina','single-leg-extension',2],['Mesa flexora unilateral','Pernas','Máquina','single-leg-curl',2],
+ ['Agachamento hack inverso','Pernas','Máquina','reverse-hack-squat',2],['Agachamento com kettlebell','Pernas','Kettlebell','kettlebell-squat',2],['Desenvolvimento na máquina','Ombros','Máquina','machine-shoulder-press',2],['Desenvolvimento Arnold','Ombros','Halteres','arnold-press',2],
+ ['Desenvolvimento unilateral com kettlebell','Ombros','Kettlebell','single-arm-kettlebell-press',2],['Elevação lateral inclinada','Ombros','Halteres','incline-lateral-raise',2],['Elevação lateral com elástico','Ombros','Elástico','band-lateral-raise',2],['Elevação frontal com barra','Ombros','Barra','barbell-front-raise',2],
+ ['Elevação frontal na polia','Ombros','Polia','cable-front-raise',2],['Elevação frontal com anilha','Ombros','Anilha','plate-front-raise',2],['Remada alta com barra','Ombros','Barra','barbell-upright-row',2],['Remada alta com halteres','Ombros','Halteres','db-upright-row',2],
+ ['Face pull na polia','Ombros','Polia','face-pull',2],['Crucifixo inverso com halteres','Ombros','Halteres','db-reverse-fly',2],['Crucifixo inverso na polia','Ombros','Polia','cable-reverse-fly',2],['Rotação externa na polia','Ombros','Polia','cable-external-rotation',2],
+ ['Rotação externa com elástico','Ombros','Elástico','band-external-rotation',2],['Encolhimento na máquina','Ombros','Máquina','machine-shrug',2],['Desenvolvimento no Smith','Ombros','Smith','smith-shoulder-press',2],['Elevação em Y','Ombros','Halteres','y-raise',2],
+ ['Desenvolvimento militar em pé','Ombros','Barra','standing-overhead-press',2],['Elevação lateral na máquina','Ombros','Máquina','machine-lateral-raise',2],['Rosca com barra W','Bíceps','Barra','ez-bar-curl',2],['Rosca na polia','Bíceps','Polia','cable-curl',2],
+ ['Rosca martelo na polia com corda','Bíceps','Polia','rope-hammer-curl',2],['Rosca unilateral na polia','Bíceps','Polia','single-arm-cable-curl',2],['Rosca spider','Bíceps','Halteres','spider-curl',2],['Rosca 21','Bíceps','Barra','twenty-one-curl',2],
+ ['Rosca com kettlebell','Bíceps','Kettlebell','kettlebell-curl',2],['Rosca com elástico','Bíceps','Elástico','band-curl',2],['Rosca inversa','Bíceps','Barra','reverse-curl',2],['Rosca Zottman','Bíceps','Halteres','zottman-curl',2],
+ ['Rosca na máquina','Bíceps','Máquina','machine-curl',2],['Rosca Scott unilateral com halter','Bíceps','Halteres','single-arm-preacher-curl',2],['Rosca arrastada','Bíceps','Barra','drag-curl',2],['Rosca martelo cruzada','Bíceps','Halteres','cross-body-hammer-curl',2],
+ ['Rosca simultânea com halteres','Bíceps','Halteres','simultaneous-db-curl',2],['Tríceps na polia com corda','Tríceps','Polia','rope-tricep-pushdown',2],['Tríceps na polia com barra reta','Tríceps','Polia','straight-bar-pushdown',2],['Tríceps unilateral na polia','Tríceps','Polia','single-arm-pushdown',2],
+ ['Tríceps francês na polia','Tríceps','Polia','cable-overhead-extension',2],['Tríceps francês com barra','Tríceps','Barra','barbell-overhead-extension',2],['Tríceps testa com halteres','Tríceps','Halteres','db-skull-crusher',2],['Supino pegada fechada','Tríceps','Barra','close-grip-bench-press',2],
+ ['Flexão diamante','Tríceps','Peso corporal','diamond-push-up',2],['Mergulho assistido na máquina','Tríceps','Máquina','assisted-dip',2],['Tríceps coice na polia','Tríceps','Polia','cable-tricep-kickback',2],['Extensão acima da cabeça com corda','Tríceps','Polia','rope-overhead-extension',2],
+ ['Tríceps com elástico','Tríceps','Elástico','band-tricep-extension',2],['Tríceps na máquina','Tríceps','Máquina','machine-tricep-extension',2],['Tríceps francês unilateral','Tríceps','Halteres','single-arm-overhead-extension',2],['Abdominal na máquina','Abdômen','Máquina','machine-crunch',2],
+ ['Abdominal bicicleta','Abdômen','Peso corporal','bicycle-crunch',2],['Elevação de joelhos suspensa','Abdômen','Peso corporal','hanging-knee-raise',2],['Elevação de pernas suspensa','Abdômen','Peso corporal','hanging-leg-raise',2],['Abdominal canivete','Abdômen','Peso corporal','jackknife-sit-up',2],
+ ['Escalador','Abdômen','Peso corporal','mountain-climber',2],['Dead bug','Abdômen','Peso corporal','dead-bug',2],['Prancha oca','Abdômen','Peso corporal','hollow-hold',1],['Prancha com toque no ombro','Abdômen','Peso corporal','plank-shoulder-tap',2],
+ ['Prancha dinâmica','Abdômen','Peso corporal','dynamic-plank',2],['Abdominal oblíquo','Abdômen','Peso corporal','oblique-crunch',2],['Lenhador na polia','Abdômen','Polia','cable-woodchopper',2],['Abdominal no banco declinado','Abdômen','Banco','decline-sit-up',2],
+ ['Roda abdominal','Abdômen','Roda','ab-wheel-rollout',2],['Abdominal em V','Abdômen','Peso corporal','v-up',2],['Tesoura abdominal','Abdômen','Peso corporal','scissor-kicks',2],['Chute alternado abdominal','Abdômen','Peso corporal','flutter-kicks',2],
+ ['Caminhada do urso','Abdômen','Peso corporal','bear-crawl',2],['Abdominal com elástico','Abdômen','Elástico','band-crunch',2],['Torção de tronco na máquina','Abdômen','Máquina','machine-torso-rotation',2],['Elevação pélvica na máquina','Glúteos','Máquina','machine-hip-thrust',2],
+ ['Elevação pélvica no Smith','Glúteos','Smith','smith-hip-thrust',2],['Frog pump','Glúteos','Peso corporal','frog-pump',2],['Abdução com elástico sentado','Glúteos','Elástico','seated-band-abduction',2],['Abdução com elástico em pé','Glúteos','Elástico','standing-band-abduction',2],
+ ['Caminhada lateral com elástico','Glúteos','Elástico','monster-walk',2],['Stiff unilateral','Glúteos','Halteres','single-leg-romanian-deadlift',2],['Stiff com halteres','Glúteos','Halteres','db-romanian-deadlift',2],['Coice de glúteo na máquina','Glúteos','Máquina','machine-glute-kickback',2],
+ ['Extensão de quadril na máquina','Glúteos','Máquina','machine-hip-extension',2],['Abdução em pé na máquina','Glúteos','Máquina','standing-hip-abduction',2],['Subida no banco com ênfase em glúteo','Glúteos','Halteres','glute-step-up',2],['Elevação pélvica com elástico','Glúteos','Elástico','band-hip-thrust',2],
+ ['Concha com elástico','Glúteos','Elástico','band-clamshell',2],['Hidrante com elástico','Glúteos','Elástico','band-fire-hydrant',2],['Coice de glúteo no solo','Glúteos','Peso corporal','donkey-kick',2],['Ponte de glúteo com pés elevados','Glúteos','Peso corporal','feet-elevated-glute-bridge',2],
+ ['Agachamento sumô com kettlebell','Glúteos','Kettlebell','kettlebell-sumo-squat',2],['Abdução de quadril no solo','Glúteos','Peso corporal','side-lying-hip-abduction',2],['Ponte de glúteo com barra','Glúteos','Barra','barbell-glute-bridge',2],['Esteira caminhada plana','Cardio','Esteira','treadmill-walk',1],
+ ['Corrida intervalada na esteira','Cardio','Esteira','treadmill-intervals',1],['Bicicleta horizontal','Cardio','Bike','recumbent-bike',1],['Bicicleta vertical','Cardio','Bike','upright-bike',1],['Air bike','Cardio','Bike','air-bike',1],
+ ['Pular corda','Cardio','Corda','jump-rope',2],['Polichinelo','Cardio','Peso corporal','jumping-jack',2],['Burpee','Cardio','Peso corporal','burpee',2],['Corrida estacionária','Cardio','Peso corporal','running-in-place',2],
+ ['Joelho alto','Cardio','Peso corporal','high-knees',2],['Chute no glúteo','Cardio','Peso corporal','butt-kicks',2],['Step aeróbico','Cardio','Step','aerobic-step',2],['Natação','Cardio','Piscina','swimming',1],
+ ['Hidroginástica','Cardio','Piscina','water-aerobics',1],['Elíptico reverso','Cardio','Máquina','reverse-elliptical',1],['Transport','Cardio','Máquina','cross-trainer',1],['Ski ergômetro','Cardio','Máquina','ski-erg',2],
+ ['Caminhada ao ar livre','Cardio','Peso corporal','outdoor-walk',1],['Rosca de punho','Antebraço','Halteres','wrist-curl',2],['Rosca de punho inversa','Antebraço','Halteres','reverse-wrist-curl',2],['Caminhada do fazendeiro','Antebraço','Halteres','farmers-walk',1],
+ ['Suspensão na barra','Antebraço','Peso corporal','dead-hang',1],['Aperto com hand grip','Antebraço','Hand grip','hand-grip-squeeze',2],['Pronação e supinação com halter','Antebraço','Halteres','db-pronation-supination',2],['Swing com kettlebell','Corpo todo','Kettlebell','kettlebell-swing',2],
+ ['Thruster com halteres','Corpo todo','Halteres','db-thruster',2],['Arranco com halter','Corpo todo','Halteres','db-snatch',2],['Levantamento turco','Corpo todo','Kettlebell','turkish-get-up',2],['Remada renegada','Corpo todo','Halteres','renegade-row',2],
+ ['Arremesso de bola na parede','Corpo todo','Bola','wall-ball',2],['Empurrão de trenó','Corpo todo','Trenó','sled-push',1],['Clean com halteres','Corpo todo','Halteres','db-clean',2],
 ].map((e,i)=>({id:'ex'+i,name:e[0],group:e[1],equip:e[2],gif:e[3],poses:e[4]}));
 
 function seed(){
@@ -117,9 +186,9 @@ const exById=id=>allExercises().find(e=>e.id===id)||{name:'Exercício',group:'',
 const GIF_BASE='exercicios/';
 /* Vídeos próprios do DiFit (personagem da personal Diana, músculos em destaque),
    salvos por exercício em exercicios/videos/<slug>.mp4. Peito e Agachamento
-   aprovados em 28/12/2026; Costas (6 segundos, movimento completo) aprovado
+   aprovados em 28/12/2026; Costas e Pernas (6 segundos, movimento completo) aprovados
    em 29/12/2026; demais grupos entram conforme forem aprovados. */
-const VIDEO_EX=new Set(['bench-press','incline-db-press','pec-deck','push-up','squat','lat-pulldown','barbell-row','seated-cable-row','deadlift']);
+const VIDEO_EX=new Set(['bench-press','incline-db-press','pec-deck','push-up','squat','lat-pulldown','barbell-row','seated-cable-row','deadlift','leg-press','leg-extension','leg-curl','db-lunge','standing-calf-raise']);
 function exThumb(e,cls){
   if(!e||!e.gif)return `<div class="ex-thumb ${cls||''}">▶</div>`;
   if(VIDEO_EX.has(e.gif))return `<button type="button" class="ex-thumb gif video ${cls||''}" onclick="showGif('${e.id}')" aria-label="Ver vídeo de ${esc(e.name)}"><video src="${GIF_BASE}videos/${e.gif}.mp4" poster="${GIF_BASE}videos/${e.gif}.jpg" autoplay loop muted playsinline preload="metadata"></video></button>`;
