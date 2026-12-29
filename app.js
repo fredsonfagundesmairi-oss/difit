@@ -14,8 +14,9 @@
       versão + service worker novo assume e a página recarrega) e mostra
       a telinha de novidades uma vez por versão. Nunca publicar versão
       nova sem os tópicos e sem subir o version.json. */
-const APP_VERSION='34';
+const APP_VERSION='35';
 const NOVIDADES_ATUALIZACAO=[
+ 'Arte do Instagram com seleção de estilo: foto cheia, foto com faixa, fundo escuro ou fundo claro — e dá para usar foto da galeria ou tirar foto na hora como fundo da arte.',
  'Correção: as animações dos exercícios agora se movem em looping automático na lista e na tela ampliada, igual a GIF — antes podiam ficar paradas em alguns aparelhos.',
  'Todos os exercícios agora têm movimento na lista: quem ainda não tem vídeo da Diana mostra animação ilustrada em looping; toque para ver maior. Os vídeos da Diana vão substituindo as animações aos poucos.',
  'Busca de exercícios por Grupos musculares e Categorias, em dois seletores lado a lado que combinam entre si — Peito, Dorsal, Bíceps, Tríceps, Inferiores, Ombros, Abdômen e Antebraço; Musculação, Aeróbico, Funcional, Alongamento, Em casa, Mobilidade, Elástico, MAT Pilates e Laboral.',
@@ -2349,43 +2350,154 @@ function legendaInstagram(aluno,lev,frase){
     '#treino #academia #saude #disciplina #constancia #fe #DiFit']
     .filter(l=>l!=='').join('\n');
 }
-function desenharArteTreino(aluno,lev,frase,formato){
+/* Estilos da arte: foto cheia, foto com faixa inferior, escuro
+   (o de sempre) e claro. A foto escolhida (galeria ou câmera)
+   fica guardada aqui para trocar de formato/frase sem perder. */
+const ESTILOS_ARTE=[
+  ['foto','📸 Foto cheia'],['faixa','🖼 Foto + faixa'],
+  ['escuro','🌙 Escuro'],['claro','☀️ Claro']];
+let arteEstilo='escuro',arteFoto=null,arteFotoUrl=null;
+function desenharFotoCover(x,foto,dx,dy,dw,dh){
+  const fw=foto.width,fh=foto.height,esc=Math.max(dw/fw,dh/fh);
+  const sw=dw/esc,sh=dh/esc;
+  x.drawImage(foto,(fw-sw)/2,(fh-sh)/2,sw,sh,dx,dy,dw,dh);
+}
+function desenharArteTreino(aluno,lev,frase,formato,estilo,foto){
+  estilo=estilo||'escuro';
   const W=1080,H=formato==='feed'?1350:1920,feed=formato==='feed';
+  const claro=estilo==='claro',comFoto=(estilo==='foto'||estilo==='faixa')&&foto;
   const cv=document.createElement('canvas');cv.width=W;cv.height=H;
   const x=cv.getContext('2d');
-  const g=x.createLinearGradient(0,0,0,H);
-  g.addColorStop(0,'#141414');g.addColorStop(.55,'#000');g.addColorStop(1,'#1a0d00');
-  x.fillStyle=g;x.fillRect(0,0,W,H);
+  const pal=claro?{titulo:'#141414',sub:'rgba(20,20,20,.68)',statBg:'rgba(255,255,255,.82)',
+      statStroke:'rgba(20,20,20,.14)',statVal:'#141414',statLabel:'rgba(20,20,20,.62)',
+      item:'#1c1c1e',itemVal:'rgba(20,20,20,.72)',extra:'#d64f00',frase:'#141414',
+      rodape:'rgba(20,20,20,.68)',borda:'rgba(20,20,20,.16)'}
+    :{titulo:'#fff',sub:'rgba(235,235,245,.85)',
+      statBg:comFoto?'rgba(0,0,0,.45)':'rgba(255,255,255,.09)',
+      statStroke:'rgba(255,255,255,.30)',statVal:'#fff',statLabel:'rgba(235,235,245,.8)',
+      item:'#fff',itemVal:'rgba(235,235,245,.9)',extra:'#ffb020',frase:'#fff',
+      rodape:'rgba(235,235,245,.85)',borda:'rgba(255,255,255,.22)'};
   const glow=(cx,cy,r,cor)=>{const rg=x.createRadialGradient(cx,cy,0,cx,cy,r);
     rg.addColorStop(0,cor);rg.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=rg;
     x.fillRect(cx-r,cy-r,r*2,r*2)};
-  glow(900,220,540,'rgba(255,106,0,.42)');glow(110,H-240,500,'rgba(255,149,0,.26)');
-  x.strokeStyle='rgba(255,255,255,.20)';x.lineWidth=3;
+  const fotoH=feed?600:860;
+  if(estilo==='faixa'){
+    x.fillStyle='#000';x.fillRect(0,0,W,H);
+    if(foto)desenharFotoCover(x,foto,0,0,W,fotoH);
+    else{const g=x.createLinearGradient(0,0,W,fotoH);
+      g.addColorStop(0,'#3a3a3c');g.addColorStop(1,'#1a0d00');
+      x.fillStyle=g;x.fillRect(0,0,W,fotoH);
+      x.textAlign='center';x.font='150px system-ui,sans-serif';
+      x.fillText('📸',W/2,fotoH/2+30);
+      x.fillStyle='rgba(255,255,255,.85)';x.font='500 42px system-ui,sans-serif';
+      x.fillText('Escolha uma foto abaixo',W/2,fotoH/2+120)}
+    const gf=x.createLinearGradient(0,fotoH-220,0,fotoH+2);
+    gf.addColorStop(0,'rgba(0,0,0,0)');gf.addColorStop(1,'#000');
+    x.fillStyle=gf;x.fillRect(0,fotoH-220,W,222);
+    glow(920,H-160,460,'rgba(255,106,0,.30)');
+  }else if(estilo==='foto'&&foto){
+    desenharFotoCover(x,foto,0,0,W,H);
+    const g=x.createLinearGradient(0,0,0,H);
+    g.addColorStop(0,'rgba(0,0,0,.42)');g.addColorStop(.45,'rgba(0,0,0,.38)');
+    g.addColorStop(1,'rgba(0,0,0,.84)');
+    x.fillStyle=g;x.fillRect(0,0,W,H);
+  }else if(estilo==='foto'){
+    const g=x.createLinearGradient(0,0,W,H);
+    g.addColorStop(0,'#3a3a3c');g.addColorStop(.6,'#141414');g.addColorStop(1,'#1a0d00');
+    x.fillStyle=g;x.fillRect(0,0,W,H);
+    glow(900,220,540,'rgba(255,106,0,.42)');
+    x.textAlign='center';x.font='170px system-ui,sans-serif';
+    x.fillText('📸',W/2,H/2-160);
+    x.fillStyle='rgba(255,255,255,.9)';x.font='500 46px system-ui,sans-serif';
+    x.fillText('Escolha uma foto abaixo',W/2,H/2-40);
+  }else{
+    const g=x.createLinearGradient(0,0,0,H);
+    if(claro){g.addColorStop(0,'#ffffff');g.addColorStop(.55,'#f3f6f9');g.addColorStop(1,'#ffe9d6')}
+    else{g.addColorStop(0,'#141414');g.addColorStop(.55,'#000');g.addColorStop(1,'#1a0d00')}
+    x.fillStyle=g;x.fillRect(0,0,W,H);
+    glow(900,220,540,claro?'rgba(255,149,0,.30)':'rgba(255,106,0,.42)');
+    glow(110,H-240,500,claro?'rgba(255,106,0,.16)':'rgba(255,149,0,.26)');
+  }
+  x.strokeStyle=pal.borda;x.lineWidth=3;
   x.beginPath();x.roundRect(48,48,W-96,H-96,52);x.stroke();
   const wrap=(texto,maxLargura)=>{const palavras=String(texto).split(' ');const linhas=[];let atual='';
     palavras.forEach(pa=>{const teste=atual?atual+' '+pa:pa;
       if(x.measureText(teste).width>maxLargura&&atual){linhas.push(atual);atual=pa}else atual=teste});
     if(atual)linhas.push(atual);return linhas};
+  const stats=[[lev.h.minutes+' min','de treino'],
+    [lev.itens.length,lev.itens.length===1?'exercício':'exercícios'],
+    lev.series?[lev.series,'séries feitas']:[lev.total,'treinos no total']];
+  const extras=[];
+  if(lev.seq>1)extras.push('🔥 '+lev.seq+' dias de sequência');
+  if(lev.semana>=3)extras.push('📅 Meta da semana batida');
+  if(lev.perda>0)extras.push('⚖ −'+String(lev.perda).replace('.',',')+' kg desde o início');
+  if(Number(lev.h.volume))extras.push('🏋 Volume '+Number(lev.h.volume).toLocaleString('pt-BR')+' kg');
+  const rodape=logo=>{
+    if(logo){const lw=168,lh=lw*logo.height/logo.width;
+      x.globalAlpha=.92;x.drawImage(logo,64,H-64-lh,lw,lh);x.globalAlpha=1}
+    x.textAlign='center';x.fillStyle='#ff6a00';x.font='700 56px system-ui,sans-serif';
+    x.fillText('difit.vercel.app',W/2,H-(feed?128:168));
+    x.fillStyle=pal.rodape;x.font='500 40px system-ui,sans-serif';
+    x.fillText('Personal monta. Aluno executa.',W/2+96,H-(feed?66:98));
+  };
+  const desenharFaixa=logo=>{
+    let y=fotoH+(feed?58:76);
+    x.textAlign='center';x.fillStyle=pal.titulo;
+    x.font='300 '+(feed?68:84)+'px system-ui,-apple-system,Segoe UI,Roboto,sans-serif';
+    x.fillText('Treino feito! 💪',W/2,y);y+=feed?56:68;
+    x.fillStyle='#ff9500';x.font='600 '+(feed?40:46)+'px system-ui,sans-serif';
+    x.fillText(aluno.name.split(' ')[0]+' · '+lev.h.workoutName+' · '+fmtDate(lev.h.date),W/2,y);
+    y+=feed?34:44;
+    stats.forEach(([v,l],i)=>{const bx=104+i*304,bw=272,bh=feed?132:168;
+      x.fillStyle=pal.statBg;x.beginPath();x.roundRect(bx,y,bw,bh,34);x.fill();
+      x.strokeStyle=pal.statStroke;x.lineWidth=2;x.stroke();
+      x.fillStyle=pal.statVal;x.font='300 '+(String(v).length>6?50:62)+'px system-ui,sans-serif';
+      x.fillText(String(v),bx+bw/2,y+(feed?66:86));
+      x.fillStyle=pal.statLabel;x.font='500 32px system-ui,sans-serif';
+      x.fillText(l,bx+bw/2,y+(feed?108:138))});
+    y+=feed?176:216;
+    const maxItens=feed?2:4;
+    x.textAlign='left';
+    lev.itens.slice(0,maxItens).forEach(i=>{
+      x.fillStyle='#ff9500';x.font='700 40px system-ui,sans-serif';x.fillText('✓',128,y);
+      x.fillStyle=pal.item;x.font='500 40px system-ui,sans-serif';
+      let nome=i.name;
+      if(x.measureText(nome).width>524){while(x.measureText(nome+'…').width>524&&nome.length>4)nome=nome.slice(0,-1);
+        nome=nome.trim()+'…'}
+      x.fillText(nome,188,y);
+      x.textAlign='right';x.fillStyle=pal.itemVal;x.font='600 38px system-ui,sans-serif';
+      x.fillText((i.sets?(i.doneSets||i.sets)+'×'+(i.repsDone&&i.doneSets?Math.round(i.repsDone/i.doneSets):i.reps)+' ':'')+(i.load?i.load+' kg':''),952,y);
+      x.textAlign='left';y+=feed?56:70});
+    if(extras.length){x.textAlign='center';x.fillStyle=pal.extra;
+      x.font='600 40px system-ui,sans-serif';
+      x.fillText(extras.slice(0,2).join('   ·   '),W/2,y+6);y+=feed?48:60}
+    x.textAlign='center';x.fillStyle=pal.frase;
+    x.font='italic 500 '+(feed?40:46)+'px system-ui,sans-serif';
+    wrap('“'+frase.replace(/\s*[💪🙏✅]+$/,'')+'”',880).slice(0,2)
+      .forEach(l=>{x.fillText(l,W/2,y+10);y+=feed?50:62});
+    rodape(logo);
+  };
   const desenhar=logo=>{
+    if(estilo==='faixa'){desenharFaixa(logo);return}
+    if(comFoto){x.shadowColor='rgba(0,0,0,.55)';x.shadowBlur=18;x.shadowOffsetY=3}
     let y=feed?92:246; /* logo discreto no rodapé, sem roubar a cena */
-    x.textAlign='center';x.fillStyle='#fff';
+    x.textAlign='center';x.fillStyle=pal.titulo;
     x.font='300 '+(feed?92:112)+'px system-ui,-apple-system,Segoe UI,Roboto,sans-serif';
     x.fillText('Treino feito! 💪',W/2,y+(feed?86:104));y+=feed?150:188;
-    x.fillStyle='#ff9500';x.font='600 '+(feed?46:52)+'px system-ui,sans-serif';
+    x.fillStyle=claro?'#d64f00':'#ff9500';x.font='600 '+(feed?46:52)+'px system-ui,sans-serif';
     wrap(aluno.name.split(' ')[0]+' · '+lev.h.workoutName,880)
       .forEach(l=>{x.fillText(l,W/2,y);y+=feed?56:62});
-    x.fillStyle='rgba(235,235,245,.8)';x.font='500 40px system-ui,sans-serif';
+    x.fillStyle=pal.sub;x.font='500 40px system-ui,sans-serif';
     x.fillText(fmtDate(lev.h.date),W/2,y+6);y+=feed?64:78;
-    const stats=[[lev.h.minutes+' min','de treino'],
-      [lev.itens.length,lev.itens.length===1?'exercício':'exercícios'],
-      lev.series?[lev.series,'séries feitas']:[lev.total,'treinos no total']];
     stats.forEach(([v,l],i)=>{const bx=104+i*304,bw=272,bh=feed?176:244;
-      x.fillStyle='rgba(255,255,255,.09)';
+      x.shadowBlur=0;x.shadowOffsetY=0;
+      x.fillStyle=pal.statBg;
       x.beginPath();x.roundRect(bx,y,bw,bh,38);x.fill();
-      x.strokeStyle='rgba(255,255,255,.28)';x.lineWidth=2;x.stroke();
-      x.fillStyle='#fff';x.font='300 '+(String(v).length>6?56:72)+'px system-ui,sans-serif';
+      x.strokeStyle=pal.statStroke;x.lineWidth=2;x.stroke();
+      if(comFoto){x.shadowColor='rgba(0,0,0,.55)';x.shadowBlur=18;x.shadowOffsetY=3}
+      x.fillStyle=pal.statVal;x.font='300 '+(String(v).length>6?56:72)+'px system-ui,sans-serif';
       x.fillText(String(v),bx+bw/2,y+(feed?88:118));
-      x.fillStyle='rgba(235,235,245,.75)';x.font='500 34px system-ui,sans-serif';
+      x.fillStyle=pal.statLabel;x.font='500 34px system-ui,sans-serif';
       x.fillText(l,bx+bw/2,y+(feed?140:188))});
     y+=feed?214:306;
     const maxItens=feed?4:7;
@@ -2393,45 +2505,56 @@ function desenharArteTreino(aluno,lev,frase,formato){
     lev.itens.slice(0,maxItens).forEach(i=>{
       x.fillStyle='#ff9500';x.font='700 42px system-ui,sans-serif';
       x.fillText('✓',128,y);
-      x.fillStyle='#fff';x.font='500 '+(feed?40:42)+'px system-ui,sans-serif';
+      x.fillStyle=pal.item;x.font='500 '+(feed?40:42)+'px system-ui,sans-serif';
       let nome=i.name;
       if(x.measureText(nome).width>524){while(x.measureText(nome+'…').width>524&&nome.length>4)nome=nome.slice(0,-1);
         nome=nome.trim()+'…'}
       x.fillText(nome,188,y);
-      x.textAlign='right';x.fillStyle='rgba(235,235,245,.85)';
+      x.textAlign='right';x.fillStyle=pal.itemVal;
       x.font='600 '+(feed?38:40)+'px system-ui,sans-serif';
       x.fillText((i.sets?(i.doneSets||i.sets)+'×'+(i.repsDone&&i.doneSets?Math.round(i.repsDone/i.doneSets):i.reps)+' ':'')+(i.load?i.load+' kg':''),952,y);
       x.textAlign='left';y+=feed?62:88});
-    if(lev.itens.length>maxItens){x.fillStyle='rgba(235,235,245,.7)';
+    if(lev.itens.length>maxItens){x.fillStyle=pal.sub;
       x.font='500 38px system-ui,sans-serif';
       x.fillText('+ '+(lev.itens.length-maxItens)+' exercícios',188,y);y+=feed?58:80}
     y+=feed?8:44;
-    const extras=[];
-    if(lev.seq>1)extras.push('🔥 '+lev.seq+' dias de sequência');
-    if(lev.semana>=3)extras.push('📅 Meta da semana batida');
-    if(lev.perda>0)extras.push('⚖ −'+String(lev.perda).replace('.',',')+' kg desde o início');
-    if(Number(lev.h.volume))extras.push('🏋 Volume '+Number(lev.h.volume).toLocaleString('pt-BR')+' kg');
-    if(extras.length){x.textAlign='center';x.fillStyle='#ffb020';
+    if(extras.length){x.textAlign='center';x.fillStyle=pal.extra;
       x.font='600 '+(feed?40:44)+'px system-ui,sans-serif';
       wrap(extras.join('   ·   '),900).slice(0,2).forEach(l=>{x.fillText(l,W/2,y);y+=feed?52:66})}
-    x.textAlign='center';x.fillStyle='#fff';
+    x.textAlign='center';x.fillStyle=pal.frase;
     x.font='italic 500 '+(feed?44:50)+'px system-ui,sans-serif';
     y+=feed?18:52;
     wrap('“'+frase.replace(/\s*[💪🙏✅]+$/,'')+'”',880).slice(0,3)
       .forEach(l=>{x.fillText(l,W/2,y);y+=feed?56:72});
-    if(logo){const lw=168,lh=lw*logo.height/logo.width;
-      x.globalAlpha=.92;x.drawImage(logo,64,H-64-lh,lw,lh);x.globalAlpha=1}
-    x.fillStyle='#ff6a00';x.font='700 56px system-ui,sans-serif';
-    x.fillText('difit.vercel.app',W/2,H-(feed?128:168));
-    x.fillStyle='rgba(235,235,245,.8)';x.font='500 40px system-ui,sans-serif';
-    x.fillText('Personal monta. Aluno executa.',W/2+96,H-(feed?66:98));
+    x.shadowBlur=0;x.shadowOffsetY=0;
+    rodape(logo);
   };
   return new Promise(res=>{
     const img=new Image();
     img.onload=()=>{desenhar(img);res(cv)};
     img.onerror=()=>{desenhar(null);res(cv)};
-    img.src='logo-difit-horizontal.png?v=21';
+    img.src=(claro?'logo-difit-horizontal-clara.png':'logo-difit-horizontal.png')+'?v=21';
   });
+}
+async function carregarFotoArte(file){
+  if(!file)return false;
+  try{
+    let bmp=null;
+    if(window.createImageBitmap){
+      try{bmp=await createImageBitmap(file,{imageOrientation:'from-image'})}
+      catch(e){try{bmp=await createImageBitmap(file)}catch(e2){}}
+    }
+    if(!bmp){
+      const url=URL.createObjectURL(file);
+      bmp=await new Promise((res,rej)=>{const im=new Image();
+        im.onload=()=>res(im);im.onerror=rej;im.src=url});
+      if(arteFotoUrl)URL.revokeObjectURL(arteFotoUrl);
+      arteFotoUrl=url;
+    }
+    arteFoto=bmp;
+    if(arteEstilo!=='foto'&&arteEstilo!=='faixa')arteEstilo='foto';
+    return true;
+  }catch(e){toast('Não consegui abrir essa foto 📸');return false}
 }
 window.postarInstagram=async(alunoId,histId,formato,fraseExtra)=>{
   const aluno=userById(alunoId)||me();if(!aluno)return;
@@ -2443,7 +2566,16 @@ window.postarInstagram=async(alunoId,histId,formato,fraseExtra)=>{
   const frase=fraseTreino(lev,fraseExtra||0);
   const legenda=legendaInstagram(aluno,lev,frase);
   toast('Gerando a arte do treino…');
-  const cv=await desenharArteTreino(aluno,lev,frase,formato);
+  const cv=await desenharArteTreino(aluno,lev,frase,formato,arteEstilo,arteFoto);
+  /* miniaturas dos 4 estilos para a grade de seleção */
+  const thumbs={};
+  for(const [id] of ESTILOS_ARTE){
+    const t=id===arteEstilo?cv:await desenharArteTreino(aluno,lev,frase,formato,id,arteFoto);
+    const mc=document.createElement('canvas');
+    mc.width=216;mc.height=Math.round(216*t.height/t.width);
+    mc.getContext('2d').drawImage(t,0,0,mc.width,mc.height);
+    thumbs[id]=mc.toDataURL('image/jpeg',.82);
+  }
   const blob=await new Promise(r=>cv.toBlob(r,'image/png'));
   const url=URL.createObjectURL(blob);
   const nomeArq='difit-treino-'+formato+'.png';
@@ -2454,8 +2586,20 @@ window.postarInstagram=async(alunoId,histId,formato,fraseExtra)=>{
   el.innerHTML=`<div class="share-card install-card cartao-card">
     <button class="gif-close" aria-label="Fechar">✕</button>
     <h3>📸 Postar no Instagram</h3>
-    <p class="sub">Arte pronta com o levantamento do treino. O Instagram não aceita postagem automática de fora: toque em <b>Compartilhar arte</b>, escolha o Instagram e cole a legenda — 2 toques.</p>
+    <p class="sub">Escolha o estilo da arte. Depois toque em <b>Compartilhar arte</b>, escolha o Instagram e cole a legenda — 2 toques.</p>
     <img class="cartao-img ${formato==='feed'?'feed':''}" src="${url}" alt="Arte do treino para o Instagram">
+    <label class="estilo-label">Seleção de estilo</label>
+    <div class="estilo-grid ${formato==='feed'?'feed':''}">
+      ${ESTILOS_ARTE.map(([id,nome])=>`<button type="button" class="estilo-opt ${id===arteEstilo?'sel':''}" data-estilo="${id}" aria-pressed="${id===arteEstilo}">
+        <img src="${thumbs[id]}" alt="Estilo ${nome}"><span>${nome}</span></button>`).join('')}
+    </div>
+    <div class="row mt">
+      <button class="btn ghost" data-galeria>🖼 Foto da galeria</button>
+      <button class="btn ghost" data-camera>📷 Tirar foto agora</button>
+    </div>
+    ${arteFoto?'<button class="btn ghost mt" data-remover-foto>✕ Remover foto</button>':''}
+    <input type="file" accept="image/*" data-input-galeria hidden>
+    <input type="file" accept="image/*" capture="environment" data-input-camera hidden>
     <div class="row mt">
       <button class="btn ${formato==='stories'?'lime':'ghost'}" data-formato="stories">📱 Stories</button>
       <button class="btn ${formato==='feed'?'lime':'ghost'}" data-formato="feed">🖼 Feed</button>
@@ -2469,6 +2613,23 @@ window.postarInstagram=async(alunoId,histId,formato,fraseExtra)=>{
   </div>`;
   el.addEventListener('click',e=>{if(e.target===el)el.remove()});
   el.querySelector('.gif-close').onclick=()=>el.remove();
+  const refazer=()=>{el.remove();postarInstagram(alunoId,h.id,formato,fraseExtra||0)};
+  el.querySelectorAll('[data-estilo]').forEach(b=>b.onclick=()=>{
+    if(b.dataset.estilo!==arteEstilo){arteEstilo=b.dataset.estilo;refazer()}});
+  const inpGaleria=el.querySelector('[data-input-galeria]');
+  const inpCamera=el.querySelector('[data-input-camera]');
+  el.querySelector('[data-galeria]').onclick=()=>inpGaleria.click();
+  el.querySelector('[data-camera]').onclick=()=>inpCamera.click();
+  const aoEscolherFoto=async inp=>{
+    if(await carregarFotoArte(inp.files&&inp.files[0]))refazer()};
+  inpGaleria.onchange=()=>aoEscolherFoto(inpGaleria);
+  inpCamera.onchange=()=>aoEscolherFoto(inpCamera);
+  const btnRemover=el.querySelector('[data-remover-foto]');
+  if(btnRemover)btnRemover.onclick=()=>{
+    arteFoto=null;
+    if(arteFotoUrl){URL.revokeObjectURL(arteFotoUrl);arteFotoUrl=null}
+    if(arteEstilo==='foto'||arteEstilo==='faixa')arteEstilo='escuro';
+    refazer()};
   el.querySelectorAll('[data-formato]').forEach(b=>b.onclick=()=>{
     if(b.dataset.formato!==formato){el.remove();postarInstagram(alunoId,h.id,b.dataset.formato,fraseExtra||0)}});
   el.querySelector('[data-frase]').onclick=()=>{el.remove();
