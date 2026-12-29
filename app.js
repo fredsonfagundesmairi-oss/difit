@@ -14,8 +14,11 @@
       versão + service worker novo assume e a página recarrega) e mostra
       a telinha de novidades uma vez por versão. Nunca publicar versão
       nova sem os tópicos e sem subir o version.json. */
-const APP_VERSION='32';
+const APP_VERSION='33';
 const NOVIDADES_ATUALIZACAO=[
+ 'Todos os exercícios agora têm movimento na lista: quem ainda não tem vídeo da Diana mostra animação ilustrada em looping; toque para ver maior. Os vídeos da Diana vão substituindo as animações aos poucos.',
+ 'Busca de exercícios por Grupos musculares e Categorias, em dois seletores lado a lado que combinam entre si — Peito, Dorsal, Bíceps, Tríceps, Inferiores, Ombros, Abdômen e Antebraço; Musculação, Aeróbico, Funcional, Alongamento, Em casa, Mobilidade, Elástico, MAT Pilates e Laboral.',
+ 'Biblioteca bem maior: novos exercícios de Alongamento, Mobilidade, MAT Pilates, Laboral, Elástico, Funcional, Aeróbico e Em casa, em máquinas e livres, para montar fichas mais completas.',
  'Novos vídeos de Cardio com a Diana — esteira inclinada, bicicleta ergométrica, elíptico e remo — visíveis de cara na lista de exercícios; toque para assistir maior.',
  'Novos vídeos de Glúteos com a Diana — elevação pélvica e cadeira abdutora — visíveis de cara na lista de exercícios; toque para assistir maior.',
  'Novos vídeos de Abdômen com a Diana — prancha, abdominal supra e elevação de pernas — visíveis de cara na lista de exercícios; toque para assistir maior.',
@@ -53,6 +56,29 @@ const uid=()=>Math.random().toString(36).slice(2,9);
 const money=v=>Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const today=()=>new Date().toISOString().slice(0,10);
 const fmtDate=d=>d?new Date(d+'T12:00:00').toLocaleDateString('pt-BR'):'';
+
+
+/* Grupos musculares e categorias (padrão de busca pedido pelo Fredson em
+   29/12/2026, como nas imagens de referência): dois seletores suspensos
+   combináveis — Grupos musculares e Categorias — além da busca por nome.
+   Dorsal = Costas; Inferiores = Pernas + Glúteos. Cardio e Corpo todo
+   ficam como grupos extras para não esconder exercícios. */
+const GRUPOS_MFIT=['Peito','Dorsal','Bíceps','Tríceps','Inferiores','Ombros','Abdômen','Antebraço','Cardio','Corpo todo'];
+const CATEGORIAS=['Musculação','Aeróbico','Funcional','Alongamento','Em casa','Mobilidade','Elástico','MAT Pilates','Laboral'];
+const grupoMFIT=g=>g==='Costas'?'Dorsal':(g==='Pernas'||g==='Glúteos')?'Inferiores':g;
+const tipoExercicio=equip=>['Máquina','Polia','Smith','Esteira','Bike'].includes(equip)?'Máquina':'Livre';
+function categoriasPadrao(name,group,equip){
+  const cats=new Set();
+  if(group==='Cardio')cats.add('Aeróbico');
+  else if(group==='Corpo todo')cats.add('Funcional');
+  else cats.add('Musculação');
+  if(equip==='Elástico')cats.add('Elástico');
+  if(equip==='Kettlebell'||equip==='Trenó'||equip==='Bola')cats.add('Funcional');
+  if(/corda naval|burpee|polichinelo|joelho alto|chute no glúteo|corrida estacionária|escalador|caminhada do urso|passada|afundo|subida no banco|caminhada do fazendeiro|landmine/i.test(name))cats.add('Funcional');
+  if(equip==='Peso corporal'&&!/barra fixa|paralelas|suspensa|suspensão|hiperextensão/i.test(name))cats.add('Em casa');
+  if(/caminhada ao ar livre|pular corda/i.test(name))cats.add('Em casa');
+  return [...cats];
+}
 
 const EXERCISES=[
  ['Supino reto com barra','Peito','Barra','bench-press',2],['Supino inclinado com halteres','Peito','Halteres','incline-db-press',2],['Crucifixo no voador','Peito','Máquina','pec-deck',2],['Flexão de braço','Peito','Peso corporal','push-up',2],
@@ -132,7 +158,69 @@ const EXERCISES=[
  ['Suspensão na barra','Antebraço','Peso corporal','dead-hang',1],['Aperto com hand grip','Antebraço','Hand grip','hand-grip-squeeze',2],['Pronação e supinação com halter','Antebraço','Halteres','db-pronation-supination',2],['Swing com kettlebell','Corpo todo','Kettlebell','kettlebell-swing',2],
  ['Thruster com halteres','Corpo todo','Halteres','db-thruster',2],['Arranco com halter','Corpo todo','Halteres','db-snatch',2],['Levantamento turco','Corpo todo','Kettlebell','turkish-get-up',2],['Remada renegada','Corpo todo','Halteres','renegade-row',2],
  ['Arremesso de bola na parede','Corpo todo','Bola','wall-ball',2],['Empurrão de trenó','Corpo todo','Trenó','sled-push',1],['Clean com halteres','Corpo todo','Halteres','db-clean',2],
-].map((e,i)=>({id:'ex'+i,name:e[0],group:e[1],equip:e[2],gif:e[3],poses:e[4]}));
+ /* Categorias MFIT acrescentadas em 29/12/2026 a pedido do Fredson:
+    Alongamento, Mobilidade, MAT Pilates, Laboral, Elástico, Funcional,
+    Aeróbico, Em casa e Antebraço — nomes genéricos, no fim da lista para
+    NÃO mudar os ids já usados. 6º campo = categorias separadas por |. */
+ ['Alongamento de peitoral na parede', 'Peito', 'Peso corporal', 'wall-chest-stretch', 1, 'Alongamento|Em casa|Laboral'],['Alongamento de peitoral com braços atrás', 'Peito', 'Peso corporal', 'behind-back-chest-stretch', 1, 'Alongamento|Em casa'],
+ ['Alongamento de dorsal ajoelhado', 'Costas', 'Peso corporal', 'kneeling-lat-stretch', 1, 'Alongamento|Em casa'],['Alongamento gato-vaca', 'Costas', 'Peso corporal', 'cat-cow-stretch', 2, 'Alongamento|Mobilidade|Em casa|MAT Pilates'],
+ ['Alongamento de lombar joelhos ao peito', 'Costas', 'Peso corporal', 'knees-to-chest-stretch', 1, 'Alongamento|Em casa'],['Alongamento de bíceps na parede', 'Bíceps', 'Peso corporal', 'wall-biceps-stretch', 1, 'Alongamento|Em casa|Laboral'],
+ ['Alongamento de tríceps acima da cabeça', 'Tríceps', 'Peso corporal', 'overhead-triceps-stretch', 1, 'Alongamento|Em casa|Laboral'],['Alongamento de quadríceps em pé', 'Pernas', 'Peso corporal', 'standing-quad-stretch', 1, 'Alongamento|Em casa'],
+ ['Alongamento de posterior de coxa sentado', 'Pernas', 'Peso corporal', 'seated-hamstring-stretch', 1, 'Alongamento|Em casa'],['Alongamento de panturrilha na parede', 'Pernas', 'Peso corporal', 'wall-calf-stretch', 1, 'Alongamento|Em casa'],
+ ['Alongamento de adutores sentado', 'Pernas', 'Peso corporal', 'seated-adductor-stretch', 1, 'Alongamento|Em casa'],['Alongamento de flexores do quadril', 'Pernas', 'Peso corporal', 'hip-flexor-stretch', 1, 'Alongamento|Mobilidade|Em casa'],
+ ['Alongamento de glúteo figura quatro', 'Glúteos', 'Peso corporal', 'figure-four-stretch', 1, 'Alongamento|Em casa'],['Alongamento pombo', 'Glúteos', 'Peso corporal', 'pigeon-stretch', 1, 'Alongamento|Mobilidade|Em casa'],
+ ['Alongamento de ombro cruzado', 'Ombros', 'Peso corporal', 'cross-body-shoulder-stretch', 1, 'Alongamento|Em casa|Laboral'],['Alongamento de trapézio lateral', 'Ombros', 'Peso corporal', 'upper-trap-stretch', 1, 'Alongamento|Em casa|Laboral'],
+ ['Alongamento de abdômen cobra', 'Abdômen', 'Peso corporal', 'cobra-stretch', 1, 'Alongamento|Mobilidade|Em casa'],['Alongamento lateral de tronco', 'Abdômen', 'Peso corporal', 'side-bend-stretch', 1, 'Alongamento|Em casa|Laboral'],
+ ['Alongamento de antebraço e punho', 'Antebraço', 'Peso corporal', 'wrist-forearm-stretch', 1, 'Alongamento|Em casa|Laboral'],['Alongamento de pescoço lateral', 'Ombros', 'Peso corporal', 'neck-side-stretch', 1, 'Alongamento|Em casa|Laboral'],
+ ['Mobilidade de ombro com bastão', 'Ombros', 'Bastão', 'stick-shoulder-mobility', 2, 'Mobilidade|Em casa'],['Círculos de ombro', 'Ombros', 'Peso corporal', 'shoulder-circles', 2, 'Mobilidade|Em casa|Laboral'],
+ ['Mobilidade torácica em quatro apoios', 'Costas', 'Peso corporal', 'quadruped-thoracic-rotation', 2, 'Mobilidade|Em casa'],['Rotação torácica deitado', 'Costas', 'Peso corporal', 'side-lying-thoracic-rotation', 2, 'Mobilidade|Em casa'],
+ ['Mobilidade de quadril 90/90', 'Glúteos', 'Peso corporal', 'hip-9090-mobility', 2, 'Mobilidade|Em casa'],['Círculos de quadril', 'Glúteos', 'Peso corporal', 'hip-circles', 2, 'Mobilidade|Em casa|Laboral'],
+ ['Mobilidade de tornozelo na parede', 'Pernas', 'Peso corporal', 'ankle-wall-mobility', 2, 'Mobilidade|Em casa'],['Mobilidade de punho em quatro apoios', 'Antebraço', 'Peso corporal', 'wrist-mobility-quadruped', 2, 'Mobilidade|Em casa|Laboral'],
+ ['Agachamento profundo assistido', 'Pernas', 'Peso corporal', 'assisted-deep-squat', 1, 'Mobilidade|Funcional|Em casa'],['Mobilidade de coluna em pé', 'Costas', 'Peso corporal', 'standing-spine-mobility', 2, 'Mobilidade|Em casa|Laboral'],
+ ['Abertura de peito com rotação', 'Peito', 'Peso corporal', 'chest-opener-rotation', 2, 'Mobilidade|Alongamento|Em casa'],['Mobilidade de pescoço sim e não', 'Ombros', 'Peso corporal', 'neck-mobility-yes-no', 2, 'Mobilidade|Em casa|Laboral'],
+ ['Marcha com mobilidade de quadril', 'Pernas', 'Peso corporal', 'hip-mobility-march', 2, 'Mobilidade|Funcional|Em casa'],['Mobilidade de joelho sentado', 'Pernas', 'Peso corporal', 'seated-knee-mobility', 2, 'Mobilidade|Em casa|Laboral'],
+ ['Deslizamento de braços na parede', 'Ombros', 'Peso corporal', 'wall-arm-slides', 2, 'Mobilidade|Em casa|Laboral'],['Mobilidade escapular em quatro apoios', 'Costas', 'Peso corporal', 'scapular-push-up-mobility', 2, 'Mobilidade|Funcional|Em casa'],
+ ['Rotação de tronco sentado', 'Abdômen', 'Peso corporal', 'seated-trunk-rotation', 2, 'Mobilidade|Em casa|Laboral'],['Mobilidade de dedos e mãos', 'Antebraço', 'Peso corporal', 'finger-hand-mobility', 2, 'Mobilidade|Em casa|Laboral'],
+ ['Pilates cem', 'Abdômen', 'Peso corporal', 'pilates-hundred', 2, 'MAT Pilates|Em casa'],['Pilates rolamento para cima', 'Abdômen', 'Peso corporal', 'pilates-roll-up', 2, 'MAT Pilates|Em casa'],
+ ['Pilates círculo com uma perna', 'Pernas', 'Peso corporal', 'pilates-single-leg-circle', 2, 'MAT Pilates|Em casa'],['Pilates rolamento como bola', 'Abdômen', 'Peso corporal', 'pilates-rolling-ball', 2, 'MAT Pilates|Em casa'],
+ ['Pilates alongamento de uma perna', 'Abdômen', 'Peso corporal', 'pilates-single-leg-stretch', 2, 'MAT Pilates|Em casa'],['Pilates alongamento das duas pernas', 'Abdômen', 'Peso corporal', 'pilates-double-leg-stretch', 2, 'MAT Pilates|Em casa'],
+ ['Pilates tesoura', 'Abdômen', 'Peso corporal', 'pilates-scissors', 2, 'MAT Pilates|Em casa'],['Pilates alongamento da coluna', 'Costas', 'Peso corporal', 'pilates-spine-stretch', 2, 'MAT Pilates|Alongamento|Em casa'],
+ ['Pilates serra', 'Abdômen', 'Peso corporal', 'pilates-saw', 2, 'MAT Pilates|Mobilidade|Em casa'],['Pilates cisne', 'Costas', 'Peso corporal', 'pilates-swan', 2, 'MAT Pilates|Em casa'],
+ ['Pilates chute com uma perna', 'Glúteos', 'Peso corporal', 'pilates-single-leg-kick', 2, 'MAT Pilates|Em casa'],['Pilates ponte sobre os ombros', 'Glúteos', 'Peso corporal', 'pilates-shoulder-bridge', 2, 'MAT Pilates|Em casa'],
+ ['Pilates chute lateral', 'Glúteos', 'Peso corporal', 'pilates-side-kick', 2, 'MAT Pilates|Em casa'],['Pilates teaser', 'Abdômen', 'Peso corporal', 'pilates-teaser', 2, 'MAT Pilates|Em casa'],
+ ['Pilates natação', 'Costas', 'Peso corporal', 'pilates-swimming', 2, 'MAT Pilates|Em casa'],['Pilates flexão', 'Peito', 'Peso corporal', 'pilates-push-up', 2, 'MAT Pilates|Em casa'],
+ ['Pilates círculo com as duas pernas', 'Abdômen', 'Peso corporal', 'pilates-double-leg-circle', 2, 'MAT Pilates|Em casa'],['Pilates torção da coluna', 'Abdômen', 'Peso corporal', 'pilates-spine-twist', 2, 'MAT Pilates|Mobilidade|Em casa'],
+ ['Pilates abertura de pernas sentado', 'Pernas', 'Peso corporal', 'pilates-open-leg-rocker', 2, 'MAT Pilates|Em casa'],['Pilates equilíbrio de controle', 'Abdômen', 'Peso corporal', 'pilates-control-balance', 1, 'MAT Pilates|Em casa'],
+ ['Pausa ativa levantamento da cadeira', 'Pernas', 'Peso corporal', 'chair-stand-break', 2, 'Laboral|Em casa|Funcional'],['Elevação de calcanhares na cadeira', 'Pernas', 'Peso corporal', 'seated-heel-raise', 2, 'Laboral|Em casa'],
+ ['Extensão de joelho sentado', 'Pernas', 'Peso corporal', 'seated-knee-extension', 2, 'Laboral|Em casa'],['Abertura de peito sentado', 'Peito', 'Peso corporal', 'seated-chest-opener', 2, 'Laboral|Alongamento|Em casa'],
+ ['Retração escapular sentado', 'Costas', 'Peso corporal', 'seated-scapular-retraction', 2, 'Laboral|Em casa'],['Elevação de ombros sentado', 'Ombros', 'Peso corporal', 'seated-shoulder-shrug', 2, 'Laboral|Em casa'],
+ ['Flexão de punho na mesa', 'Antebraço', 'Peso corporal', 'desk-wrist-flexion', 2, 'Laboral|Em casa'],['Extensão de dedos com elástico', 'Antebraço', 'Elástico', 'band-finger-extension', 2, 'Laboral|Elástico|Em casa'],
+ ['Marcha sentado', 'Pernas', 'Peso corporal', 'seated-march', 2, 'Laboral|Aeróbico|Em casa'],['Torção suave sentado', 'Abdômen', 'Peso corporal', 'seated-gentle-twist', 2, 'Laboral|Mobilidade|Em casa'],
+ ['Inclinação lateral sentado', 'Abdômen', 'Peso corporal', 'seated-side-bend', 2, 'Laboral|Alongamento|Em casa'],['Respiração profunda com elevação de braços', 'Peito', 'Peso corporal', 'deep-breathing-arm-raise', 2, 'Laboral|Mobilidade|Em casa'],
+ ['Caminhada curta no escritório', 'Cardio', 'Peso corporal', 'office-walk-break', 1, 'Laboral|Aeróbico|Em casa'],['Agachamento na cadeira', 'Pernas', 'Peso corporal', 'chair-squat', 2, 'Laboral|Funcional|Em casa'],
+ ['Elevação de braços acima da cabeça sentado', 'Ombros', 'Peso corporal', 'seated-overhead-reach', 2, 'Laboral|Mobilidade|Em casa'],['Relaxamento de mãos e punhos', 'Antebraço', 'Peso corporal', 'hand-wrist-relaxation', 2, 'Laboral|Alongamento|Em casa'],
+ ['Remada baixa com elástico', 'Costas', 'Elástico', 'band-seated-row', 2, 'Musculação|Elástico|Em casa'],['Puxada com elástico na porta', 'Costas', 'Elástico', 'band-door-lat-pulldown', 2, 'Musculação|Elástico|Em casa'],
+ ['Desenvolvimento com elástico', 'Ombros', 'Elástico', 'band-shoulder-press', 2, 'Musculação|Elástico|Em casa'],['Elevação frontal com elástico', 'Ombros', 'Elástico', 'band-front-raise', 2, 'Musculação|Elástico|Em casa'],
+ ['Rosca martelo com elástico', 'Bíceps', 'Elástico', 'band-hammer-curl', 2, 'Musculação|Elástico|Em casa'],['Tríceps acima da cabeça com elástico', 'Tríceps', 'Elástico', 'band-overhead-triceps', 2, 'Musculação|Elástico|Em casa'],
+ ['Extensão de joelho com elástico', 'Pernas', 'Elástico', 'band-knee-extension', 2, 'Musculação|Elástico|Em casa'],['Flexão de joelho com elástico em pé', 'Pernas', 'Elástico', 'band-standing-leg-curl', 2, 'Musculação|Elástico|Em casa'],
+ ['Ponte de glúteo com elástico nos joelhos', 'Glúteos', 'Elástico', 'band-knee-glute-bridge', 2, 'Musculação|Elástico|Em casa'],['Lenhador com elástico', 'Abdômen', 'Elástico', 'band-woodchopper', 2, 'Funcional|Elástico|Em casa'],
+ ['Agachamento com salto', 'Pernas', 'Peso corporal', 'jump-squat', 2, 'Funcional|Aeróbico|Em casa'],['Afundo com salto alternado', 'Pernas', 'Peso corporal', 'jumping-lunge', 2, 'Funcional|Aeróbico|Em casa'],
+ ['Flexão com toque no ombro', 'Peito', 'Peso corporal', 'push-up-shoulder-tap', 2, 'Funcional|Em casa'],['Remada em prancha com halteres', 'Costas', 'Halteres', 'plank-db-row', 2, 'Funcional'],
+ ['Levantamento terra com kettlebell', 'Glúteos', 'Kettlebell', 'kettlebell-deadlift', 2, 'Funcional|Musculação'],['Swing unilateral com kettlebell', 'Glúteos', 'Kettlebell', 'single-arm-kettlebell-swing', 2, 'Funcional'],
+ ['Transporte unilateral com halter', 'Antebraço', 'Halteres', 'suitcase-carry', 1, 'Funcional'],['Subida lateral no banco', 'Pernas', 'Peso corporal', 'lateral-step-up', 2, 'Funcional|Em casa'],
+ ['Agachamento com press com halteres', 'Corpo todo', 'Halteres', 'db-squat-to-press', 2, 'Funcional'],['Rotação com bola medicinal', 'Abdômen', 'Bola', 'medicine-ball-rotation', 2, 'Funcional'],
+ ['Arremesso de bola medicinal no chão', 'Corpo todo', 'Bola', 'medicine-ball-slam', 2, 'Funcional|Aeróbico'],['Deslocamento lateral rápido', 'Pernas', 'Peso corporal', 'lateral-shuffle', 2, 'Funcional|Aeróbico|Em casa'],
+ ['Dança aeróbica', 'Cardio', 'Peso corporal', 'aerobic-dance', 2, 'Aeróbico|Em casa'],['Subir escadas', 'Cardio', 'Escada', 'stair-walking', 1, 'Aeróbico|Funcional|Em casa'],
+ ['Caminhada rápida', 'Cardio', 'Peso corporal', 'brisk-walking', 1, 'Aeróbico|Em casa'],['Corrida leve ao ar livre', 'Cardio', 'Peso corporal', 'outdoor-jogging', 1, 'Aeróbico|Em casa'],
+ ['Bicicleta ao ar livre', 'Cardio', 'Bike', 'outdoor-cycling', 1, 'Aeróbico'],['Remo com elástico ritmado', 'Cardio', 'Elástico', 'band-rowing-cardio', 2, 'Aeróbico|Elástico|Em casa'],
+ ['Agachamento com apoio na cadeira', 'Pernas', 'Peso corporal', 'chair-supported-squat', 2, 'Em casa|Funcional|Laboral'],['Flexão com apoio no sofá', 'Peito', 'Peso corporal', 'sofa-incline-push-up', 2, 'Em casa'],
+ ['Elevação pélvica no sofá', 'Glúteos', 'Peso corporal', 'sofa-hip-thrust', 2, 'Em casa|Musculação'],['Remada com mochila', 'Costas', 'Mochila', 'backpack-row', 2, 'Em casa|Musculação'],
+ ['Desenvolvimento com garrafas', 'Ombros', 'Garrafas', 'bottle-shoulder-press', 2, 'Em casa|Musculação'],['Rosca com mochila', 'Bíceps', 'Mochila', 'backpack-curl', 2, 'Em casa|Musculação'],
+ ['Tríceps no sofá', 'Tríceps', 'Peso corporal', 'sofa-dips', 2, 'Em casa|Musculação'],['Panturrilha no degrau', 'Pernas', 'Peso corporal', 'step-calf-raise-home', 2, 'Em casa|Musculação'],
+ ['Rosca de punho com barra', 'Antebraço', 'Barra', 'barbell-wrist-curl', 2, 'Musculação'],['Rosca de punho inversa com barra', 'Antebraço', 'Barra', 'barbell-reverse-wrist-curl', 2, 'Musculação'],
+ ['Enrolamento de corda com peso', 'Antebraço', 'Corda', 'wrist-roller', 2, 'Musculação|Funcional'],['Pinça com anilhas', 'Antebraço', 'Anilha', 'plate-pinch-hold', 1, 'Musculação'],
+ ['Rosca de punho na polia', 'Antebraço', 'Polia', 'cable-wrist-curl', 2, 'Musculação'],['Extensão de punho com elástico', 'Antebraço', 'Elástico', 'band-wrist-extension', 2, 'Musculação|Elástico|Em casa'],
+].map((e,i)=>({id:'ex'+i,name:e[0],group:e[1],mgroup:grupoMFIT(e[1]),equip:e[2],gif:e[3],poses:e[4],cats:e[5]?e[5].split('|'):categoriasPadrao(e[0],e[1],e[2]),tipo:tipoExercicio(e[2])}));
 
 function seed(){
   const personal={id:'u-personal',name:'Diana Rios',email:'personal@difit.app',pass:'difit123',role:'personal',whats:'',pixKey:'',pixName:'Diana Rios',pixCity:'Várzea do Poço',autoApprove:true};
@@ -178,28 +266,46 @@ function normalizeDB(){
 normalizeDB();save();
 let session=localStorage.getItem('difit-session')||sessionStorage.getItem('difit-session')||'';
 let view='inicio', authMode='login';
-let libFilter='Todos', libSearch='', builder={id:null,name:'',alunoId:'',items:[]};
+let libFilter='Todos', libCat='Todas', libSearch='', builder={id:null,name:'',alunoId:'',items:[]};
 let selectedAlunoId='', chatWith='', payChargeId='', editingChargeId='', chargeAlunoId='', finFilter='todas', alunoFormOpen=false;
 let exec=null, timerInt=null, timerLeft=0, elapsedInt=null, receiptReading=false;
 let theme=localStorage.getItem('difit-theme')||'dark';document.documentElement.dataset.theme=theme;
 window.toggleTheme=()=>{theme=theme==='dark'?'light':'dark';localStorage.setItem('difit-theme',theme);document.documentElement.dataset.theme=theme;render()};
 
 const me=()=>DB.users.find(u=>u.id===session);
-const allExercises=()=>EXERCISES.concat(DB.customExercises||[]);
+const allExercises=()=>EXERCISES.concat((DB.customExercises||[]).map(e=>({...e,mgroup:e.mgroup||grupoMFIT(e.group),cats:e.cats&&e.cats.length?e.cats:categoriasPadrao(e.name,e.group,e.equip),tipo:e.tipo||tipoExercicio(e.equip)})));
 const exById=id=>allExercises().find(e=>e.id===id)||{name:'Exercício',group:'',equip:''};
 /* Animações dos exercícios: ilustrações RepDB (free tier, uso no app com crédito).
    Duas poses (início/pico) em crossfade = efeito GIF; pose única fica estática. */
 const GIF_BASE='exercicios/';
+/* Animações RepDB novas da v33 são carregadas do endereço oficial
+   (exercise-dataset.com/images/flat/, free tier com crédito mantido),
+   sem subir 386 arquivos ao repositório. Locais ficam só as imagens
+   que já existiam antes da v33 (lista abaixo). Se a imagem remota
+   falhar, a pose restante vira pose única; se as duas falharem,
+   resta a miniatura ▶. */
+const ANIM_REMOTE_BASE='https://exercise-dataset.com/images/flat/';
+const ANIM_LOCAL=new Set(['barbell-curl-peak.webp', 'barbell-curl-start.webp', 'barbell-row-peak.webp', 'barbell-row-start.webp', 'bench-dips-peak.webp', 'bench-dips-start.webp', 'bench-press-peak.webp', 'bench-press-start.webp', 'bicep-curl-peak.webp', 'bicep-curl-start.webp', 'crunches-peak.webp', 'crunches-start.webp', 'cycling-main.webp', 'db-lunge-peak.webp', 'db-lunge-start.webp', 'deadlift-peak.webp', 'deadlift-start.webp', 'dumbbell-front-raise-peak.webp', 'dumbbell-front-raise-start.webp', 'dumbbell-shoulder-press-peak.webp', 'dumbbell-shoulder-press-start.webp', 'elliptical-trainer-main.webp', 'hammer-curl-peak.webp', 'hammer-curl-start.webp', 'hip-abduction-peak.webp', 'hip-abduction-start.webp', 'hip-thrust-peak.webp', 'hip-thrust-start.webp', 'incline-db-press-peak.webp', 'incline-db-press-start.webp', 'incline-treadmill-walk-main.webp', 'lat-pulldown-peak.webp', 'lat-pulldown-start.webp', 'lateral-raise-peak.webp', 'lateral-raise-start.webp', 'leg-curl-peak.webp', 'leg-curl-start.webp', 'leg-extension-peak.webp', 'leg-extension-start.webp', 'leg-press-peak.webp', 'leg-press-start.webp', 'lying-leg-raise-peak.webp', 'lying-leg-raise-start.webp', 'pec-deck-peak.webp', 'pec-deck-start.webp', 'plank-main.webp', 'push-up-peak.webp', 'push-up-start.webp', 'romanian-deadlift-peak.webp', 'romanian-deadlift-start.webp', 'rowing-machine-peak.webp', 'rowing-machine-start.webp', 'seated-cable-row-peak.webp', 'seated-cable-row-start.webp', 'skull-crusher-peak.webp', 'skull-crusher-start.webp', 'squat-peak.webp', 'squat-start.webp', 'standing-calf-raise-peak.webp', 'standing-calf-raise-start.webp', 'stationary-bike-main.webp', 'tricep-pushdown-peak.webp', 'tricep-pushdown-start.webp']);
+const animSrc=(slug,pose)=>{const f=`${slug}-${pose}.webp`;return (ANIM_LOCAL.has(f)?GIF_BASE:ANIM_REMOTE_BASE)+f};
+window.animImgErro=img=>{const pai=img.parentElement;img.remove();if(pai){const resto=pai.querySelector('img');if(resto){resto.classList.remove('pose-b');resto.classList.add('pose-a','single')}}};
 /* Vídeos próprios do DiFit (personagem da personal Diana, músculos em destaque),
    salvos por exercício em exercicios/videos/<slug>.mp4. Peito e Agachamento
    aprovados em 28/12/2026; Costas e Pernas (6 segundos, movimento completo) aprovados
    em 29/12/2026; demais grupos entram conforme forem aprovados. */
-const VIDEO_EX=new Set(['bench-press','incline-db-press','pec-deck','push-up','squat','lat-pulldown','barbell-row','seated-cable-row','deadlift','leg-press','leg-extension','leg-curl','db-lunge','standing-calf-raise','romanian-deadlift','sumo-squat','sumo-deadlift','dumbbell-shoulder-press','lateral-raise','dumbbell-front-raise','barbell-curl','bicep-curl','hammer-curl','tricep-pushdown','skull-crusher','bench-dips','plank','crunches','lying-leg-raise','hip-thrust','hip-abduction','incline-treadmill-walk','stationary-bike','elliptical-trainer','rowing-machine']);
+/* incline-treadmill-walk fora do VIDEO_EX desde 29/12/2026: vídeo da Diana estava ao contrário (de costas para o painel); exibe animação RepDB até refazer no Flow após 23/01/2027. Arquivo mantido em exercicios/videos/. */
+const VIDEO_EX=new Set(['bench-press','incline-db-press','pec-deck','push-up','squat','lat-pulldown','barbell-row','seated-cable-row','deadlift','leg-press','leg-extension','leg-curl','db-lunge','standing-calf-raise','romanian-deadlift','sumo-squat','sumo-deadlift','dumbbell-shoulder-press','lateral-raise','dumbbell-front-raise','barbell-curl','bicep-curl','hammer-curl','tricep-pushdown','skull-crusher','bench-dips','plank','crunches','lying-leg-raise','hip-thrust','hip-abduction','stationary-bike','elliptical-trainer','rowing-machine']);
+/* Animações ilustradas temporárias (RepDB free tier, com crédito) para os
+   exercícios que ainda não têm vídeo da Diana: slug do DiFit -> [id RepDB,
+   nº de poses]. Duas poses alternam em looping (efeito GIF); pose única
+   ganha movimento suave. Serão substituídas pelos vídeos da Diana. */
+const ANIM_EX={'db-bench-press':['db-bench-press',2],'incline-barbell-press':['incline-bench-press',2],'db-fly':['db-fly',2],'cable-crossover':['cable-fly',2],'neutral-grip-pulldown':['close-grip-lat-pulldown',2],'underhand-pulldown':['reverse-grip-lat-pulldown',2],'one-arm-db-row':['single-arm-db-row',2],'t-bar-row':['t-bar-row',2],'cable-pullover':['straight-arm-pulldown',2],'bulgarian-split-squat':['bulgarian-split-squat',2],'hack-squat':['hack-squat',2],'seated-leg-curl':['seated-leg-curl',2],'hip-adduction':['hip-adduction',2],'seated-calf-raise':['seated-calf-raise',2],'barbell-shoulder-press':['seated-barbell-overhead-press',2],'cable-lateral-raise':['cable-lateral-raise',2],'reverse-fly':['machine-reverse-fly',2],'db-shrug':['db-shrug',2],'preacher-curl':['preacher-curl',2],'incline-db-curl':['incline-db-curl',2],'concentration-curl':['concentration-curl',2],'overhead-tricep-extension':['overhead-tricep-extension',2],'tricep-kickback':['tricep-kickback',2],'parallel-bar-dips':['dips',2],'reverse-crunch':['reverse-crunches',2],'side-plank':['side-plank',1],'cable-crunch':['cable-crunch',2],'russian-twist':['russian-twist',2],'cable-glute-kickback':['cable-kickback',2],'cable-hip-abduction':['standing-hip-abduction',2],'cable-diagonal-abduction':['standing-hip-abduction',2],'glute-bridge':['glute-bridge',2],'single-leg-hip-thrust':['single-leg-hip-thrust',2],'stair-climber':['stair-climber',1],'battle-ropes':['battle-ropes',1],'treadmill-run':['treadmill-running',1],'decline-barbell-press':['decline-bench-press-barbell',2],'decline-db-press':['decline-bench-press',2],'smith-bench-press':['smith-machine-bench-press',2],'smith-incline-press':['smith-machine-incline-bench-press',2],'machine-chest-press':['chest-press-machine',2],'incline-db-fly':['db-fly',2],'low-cable-fly':['cable-fly',2],'high-cable-fly':['cable-fly',2],'single-arm-cable-fly':['cable-fly',2],'db-pullover':['db-pullover',2],'incline-push-up':['push-up',2],'decline-push-up':['decline-push-up',2],'knee-push-up':['knee-push-ups',2],'wall-push-up':['wall-push-ups',2],'db-floor-press':['floor-press',2],'squeeze-press':['db-svend-press',2],'kettlebell-bench-press':['db-bench-press',2],'band-chest-press':['banded-push-up',2],'band-chest-fly':['cable-fly',2],'landmine-press':['landmine-press',2],'pull-up':['pull-up',2],'assisted-pull-up':['assisted-pull-ups',2],'band-assisted-pull-up':['band-assisted-pull-ups',2],'v-bar-pulldown':['v-bar-lat-pulldown',2],'wide-grip-pulldown':['wide-grip-pull-ups',2],'close-grip-pulldown':['close-grip-lat-pulldown',2],'single-arm-lat-pulldown':['one-arm-lat-pulldown',2],'machine-row':['chest-supported-machine-row',2],'smith-row':['smith-machine-bent-over-row',2],'high-cable-row':['seated-cable-row',2],'single-arm-cable-row':['one-arm-seated-cable-row',2],'inverted-row':['inverted-row',2],'landmine-row':['t-bar-row',2],'kettlebell-row':['one-arm-kettlebell-row',2],'band-row':['banded-standing-row',2],'db-pullover-back':['db-pullover',2],'hyperextension':['back-extension',2],'good-morning':['good-morning',2],'trap-bar-deadlift':['hex-bar-deadlift',2],'barbell-shrug':['shrug',2],'chest-supported-db-row':['chest-supported-db-row',2],'smith-squat':['smith-machine-squat',2],'front-squat':['front-squat',2],'goblet-squat':['goblet-squat',2],'box-squat':['box-squat',2],'wall-sit':['wall-sit',1],'horizontal-leg-press':['horizontal-leg-press',2],'single-leg-press':['single-leg-press',2],'walking-lunge':['walking-lunge',2],'reverse-lunge':['reverse-lunge',2],'lateral-lunge':['lunge',2],'step-up':['step-ups',2],'sissy-squat':['sissy-squat',2],'nordic-curl':['nordic-hamstring-curl',2],'leg-press-calf-raise':['hack-squat-calf-raise',2],'smith-calf-raise':['smith-machine-calf-raise',2],'single-leg-calf-raise':['single-leg-calf-raise',2],'tibialis-raise':['kettlebell-tibialis-raise',2],'band-squat':['banded-squat',2],'cable-hip-adduction':['hip-adduction',2],'standing-cable-leg-curl':['leg-curl',2],'single-leg-extension':['single-leg-extension',2],'single-leg-curl':['single-leg-lying-leg-curl',2],'reverse-hack-squat':['hack-squat',2],'kettlebell-squat':['kettlebell-squat',2],'machine-shoulder-press':['machine-shoulder-press',2],'arnold-press':['arnold-press',2],'single-arm-kettlebell-press':['one-arm-kettlebell-shoulder-press',2],'incline-lateral-raise':['lateral-raise',2],'band-lateral-raise':['lateral-raise',2],'barbell-front-raise':['barbell-front-raise',2],'cable-front-raise':['cable-front-raise',2],'plate-front-raise':['dumbbell-front-raise',2],'barbell-upright-row':['upright-row',2],'db-upright-row':['dumbbell-upright-row',2],'face-pull':['face-pull',2],'db-reverse-fly':['dumbbell-reverse-fly',2],'cable-reverse-fly':['cable-reverse-fly',2],'cable-external-rotation':['cable-external-rotation',2],'band-external-rotation':['band-shoulder-external-rotation',2],'machine-shrug':['smith-machine-shrug',2],'smith-shoulder-press':['smith-machine-shoulder-press',2],'y-raise':['lateral-raise',2],'standing-overhead-press':['seated-barbell-overhead-press',2],'machine-lateral-raise':['lateral-raise',2],'ez-bar-curl':['ez-bar-curl',2],'cable-curl':['cable-curl',2],'rope-hammer-curl':['cable-hammer-curl',2],'single-arm-cable-curl':['cable-curl',2],'spider-curl':['spider-curl',2],'twenty-one-curl':['barbell-curl',2],'kettlebell-curl':['kettlebell-curl',2],'band-curl':['banded-standing-curl',2],'reverse-curl':['reverse-curl',2],'zottman-curl':['zottman-curl',2],'machine-curl':['machine-bicep-curl',2],'single-arm-preacher-curl':['one-arm-dumbbell-preacher-curl',2],'drag-curl':['drag-curl',2],'cross-body-hammer-curl':['cross-body-hammer-curl',2],'simultaneous-db-curl':['bicep-curl',2],'rope-tricep-pushdown':['tricep-pushdown',2],'straight-bar-pushdown':['tricep-pushdown',2],'single-arm-pushdown':['single-arm-tricep-pushdown',2],'cable-overhead-extension':['cable-overhead-tricep-extension',2],'barbell-overhead-extension':['barbell-overhead-extension',2],'db-skull-crusher':['db-skull-crusher',2],'close-grip-bench-press':['close-grip-bench-press',2],'diamond-push-up':['push-up',2],'assisted-dip':['assisted-dips',2],'cable-tricep-kickback':['cable-tricep-kickback',2],'rope-overhead-extension':['cable-overhead-tricep-extension',2],'band-tricep-extension':['overhead-tricep-extension',2],'machine-tricep-extension':['machine-triceps-extension',2],'single-arm-overhead-extension':['single-arm-dumbbell-overhead-tricep-extension',2],'machine-crunch':['machine-seated-crunch',2],'bicycle-crunch':['bicycle-crunch',2],'hanging-knee-raise':['hanging-knee-raise',2],'hanging-leg-raise':['hanging-leg-raise',2],'jackknife-sit-up':['jackknife-sit-up',2],'mountain-climber':['mountain-climbers',2],'dead-bug':['dead-bug',2],'hollow-hold':['hollow-body-hold',1],'plank-shoulder-tap':['plank',1],'dynamic-plank':['plank',1],'oblique-crunch':['cross-body-crunch',2],'cable-woodchopper':['russian-twist',2],'decline-sit-up':['decline-crunch',2],'ab-wheel-rollout':['ab-wheel-rollout',2],'v-up':['v-sit',1],'scissor-kicks':['scissor-kicks',2],'flutter-kicks':['flutter-kicks',2],'bear-crawl':['bear-crawl',2],'band-crunch':['crunches',2],'machine-torso-rotation':['torso-twists',1],'machine-hip-thrust':['hip-thrust',2],'smith-hip-thrust':['smith-machine-hip-thrust',2],'frog-pump':['glute-bridge',2],'seated-band-abduction':['banded-seated-hip-abduction',2],'standing-band-abduction':['banded-standing-hip-abduction',2],'monster-walk':['banded-lateral-walk',2],'single-leg-romanian-deadlift':['single-leg-romanian-deadlift',2],'db-romanian-deadlift':['romanian-deadlift',2],'machine-glute-kickback':['glute-kickback',2],'machine-hip-extension':['glute-kickback',2],'standing-hip-abduction':['standing-hip-abduction',2],'glute-step-up':['step-ups',2],'band-hip-thrust':['banded-hip-thrust',2],'band-clamshell':['banded-clamshell',2],'band-fire-hydrant':['banded-fire-hydrant',2],'donkey-kick':['glute-kickback',2],'feet-elevated-glute-bridge':['glute-bridge',2],'kettlebell-sumo-squat':['db-sumo-squat',2],'side-lying-hip-abduction':['side-lying-hip-abduction',2],'barbell-glute-bridge':['barbell-glute-bridge',2],'treadmill-walk':['incline-treadmill-walk',1],'treadmill-intervals':['treadmill-running',1],'recumbent-bike':['stationary-bike',1],'upright-bike':['stationary-bike',1],'air-bike':['air-bike',1],'jump-rope':['jump-rope',1],'jumping-jack':['jumping-jacks',2],'burpee':['burpees',1],'running-in-place':['running',1],'high-knees':['high-knees',1],'butt-kicks':['heel-flicks',1],'aerobic-step':['step-ups',2],'swimming':['running',1],'water-aerobics':['jumping-jacks',2],'reverse-elliptical':['elliptical-trainer',1],'cross-trainer':['elliptical-trainer',1],'ski-erg':['ski-erg',2],'outdoor-walk':['walking',1],'wrist-curl':['wrist-curl',2],'reverse-wrist-curl':['db-reverse-wrist-curl',2],'farmers-walk':['dumbbell-farmers-walk',1],'dead-hang':['dead-hang',1],'hand-grip-squeeze':['plate-pinch',2],'db-pronation-supination':['wrist-curl',2],'kettlebell-swing':['kettlebell-swing',2],'db-thruster':['thruster',2],'db-snatch':['snatch',2],'turkish-get-up':['kettlebell-turkish-get-ups',2],'renegade-row':['renegade-row',2],'wall-ball':['wall-ball',1],'sled-push':['sled-push',1],'db-clean':['clean',2],'wall-chest-stretch':['doorway-chest-stretch',1],'behind-back-chest-stretch':['doorway-chest-stretch',1],'kneeling-lat-stretch':['bench-lat-stretch',1],'cat-cow-stretch':['cat-cow',1],'knees-to-chest-stretch':['knee-to-chest-stretch',1],'wall-biceps-stretch':['banded-chest-stretch',1],'overhead-triceps-stretch':['overhead-triceps-stretch',1],'standing-quad-stretch':['standing-quad-stretch',1],'seated-hamstring-stretch':['seated-straddle-stretch',1],'wall-calf-stretch':['standing-calf-stretch',1],'seated-adductor-stretch':['seated-straddle-stretch',1],'hip-flexor-stretch':['kneeling-hip-flexor-stretch',1],'figure-four-stretch':['banded-figure-4-stretch',1],'pigeon-stretch':['pigeon-stretch',1],'cross-body-shoulder-stretch':['cross-body-shoulder-stretch',1],'upper-trap-stretch':['neck-side-stretch',1],'cobra-stretch':['cobra-stretch',1],'side-bend-stretch':['pilates-side-bend',2],'wrist-forearm-stretch':['kneeling-wrist-stretch',1],'neck-side-stretch':['neck-side-stretch',1],'stick-shoulder-mobility':['banded-shoulder-stretch',1],'shoulder-circles':['banded-shoulder-stretch',1],'quadruped-thoracic-rotation':['cat-cow',1],'side-lying-thoracic-rotation':['pilates-spine-twist',2],'hip-9090-mobility':['90-90-switch',2],'hip-circles':['hip-abduction',2],'ankle-wall-mobility':['banded-ankle-stretch',1],'wrist-mobility-quadruped':['kneeling-wrist-stretch',1],'assisted-deep-squat':['deep-squat-hold',1],'standing-spine-mobility':['cat-cow',1],'chest-opener-rotation':['doorway-chest-stretch',1],'neck-mobility-yes-no':['neck-side-stretch',1],'hip-mobility-march':['hip-abduction',2],'seated-knee-mobility':['leg-extension',2],'wall-arm-slides':['banded-shoulder-stretch',1],'scapular-push-up-mobility':['push-up',2],'seated-trunk-rotation':['seated-spinal-twist',1],'finger-hand-mobility':['kneeling-wrist-stretch',1],'pilates-hundred':['pilates-roll-down',2],'pilates-roll-up':['pilates-roll-down',2],'pilates-single-leg-circle':['pilates-leg-pull-front',2],'pilates-rolling-ball':['pilates-roll-over',2],'pilates-single-leg-stretch':['pilates-leg-pull-front',2],'pilates-double-leg-stretch':['pilates-leg-pull-back',2],'pilates-scissors':['scissor-kicks',2],'pilates-spine-stretch':['pilates-spine-stretch-forward',2],'pilates-saw':['pilates-saw',2],'pilates-swan':['back-extension',2],'pilates-single-leg-kick':['pilates-kneeling-side-kick',2],'pilates-shoulder-bridge':['glute-bridge',2],'pilates-side-kick':['pilates-kneeling-side-kick',2],'pilates-teaser':['v-sit',1],'pilates-swimming':['back-extension',2],'pilates-push-up':['push-up',2],'pilates-double-leg-circle':['pilates-leg-pull-back',2],'pilates-spine-twist':['pilates-spine-twist',2],'pilates-open-leg-rocker':['pilates-roll-over',2],'pilates-control-balance':['pilates-leg-pull-back',2],'chair-stand-break':['bodyweight-squat',2],'seated-heel-raise':['seated-calf-raise',2],'seated-knee-extension':['leg-extension',2],'seated-chest-opener':['doorway-chest-stretch',1],'seated-scapular-retraction':['seated-cable-row',2],'seated-shoulder-shrug':['shrug',2],'desk-wrist-flexion':['wrist-curl',2],'band-finger-extension':['kneeling-wrist-stretch',1],'seated-march':['high-knees',1],'seated-gentle-twist':['seated-spinal-twist',1],'seated-side-bend':['pilates-side-bend',2],'deep-breathing-arm-raise':['lateral-raise',2],'office-walk-break':['walking',1],'chair-squat':['bodyweight-squat',2],'seated-overhead-reach':['dumbbell-shoulder-press',2],'hand-wrist-relaxation':['kneeling-wrist-stretch',1],'band-seated-row':['banded-standing-row',2],'band-door-lat-pulldown':['lat-pulldown',2],'band-shoulder-press':['dumbbell-shoulder-press',2],'band-front-raise':['dumbbell-front-raise',2],'band-hammer-curl':['hammer-curl',2],'band-overhead-triceps':['overhead-tricep-extension',2],'band-knee-extension':['banded-terminal-knee-extension',2],'band-standing-leg-curl':['leg-curl',2],'band-knee-glute-bridge':['banded-glute-bridge',2],'band-woodchopper':['russian-twist',2],'jump-squat':['jump-squat',2],'jumping-lunge':['lunge',2],'push-up-shoulder-tap':['push-up',2],'plank-db-row':['single-arm-db-row',2],'kettlebell-deadlift':['kettlebell-deadlift',2],'single-arm-kettlebell-swing':['one-arm-kettlebell-swing',2],'suitcase-carry':['suitcase-carry',1],'lateral-step-up':['step-ups',2],'db-squat-to-press':['thruster',2],'medicine-ball-rotation':['russian-twist',2],'medicine-ball-slam':['medicine-ball-slam',2],'lateral-shuffle':['banded-lateral-walk',2],'aerobic-dance':['jumping-jacks',2],'stair-walking':['stair-climber',1],'brisk-walking':['walking',1],'outdoor-jogging':['running',1],'outdoor-cycling':['cycling',1],'band-rowing-cardio':['banded-standing-row',2],'chair-supported-squat':['bodyweight-squat',2],'sofa-incline-push-up':['push-up',2],'sofa-hip-thrust':['hip-thrust',2],'backpack-row':['barbell-row',2],'bottle-shoulder-press':['dumbbell-shoulder-press',2],'backpack-curl':['bicep-curl',2],'sofa-dips':['bench-dips',2],'step-calf-raise-home':['bodyweight-calf-raise',2],'barbell-wrist-curl':['barbell-wrist-curl',2],'barbell-reverse-wrist-curl':['db-reverse-wrist-curl',2],'wrist-roller':['wrist-roller',2],'plate-pinch-hold':['plate-pinch',2],'cable-wrist-curl':['cable-wrist-curl',2],'band-wrist-extension':['db-reverse-wrist-curl',2]};
+const animDe=e=>ANIM_EX[e.gif]||[e.gif,e.poses];
 function exThumb(e,cls){
   if(!e||!e.gif)return `<div class="ex-thumb ${cls||''}">▶</div>`;
   if(VIDEO_EX.has(e.gif))return `<button type="button" class="ex-thumb gif video ${cls||''}" onclick="showGif('${e.id}')" aria-label="Ver vídeo de ${esc(e.name)}"><video src="${GIF_BASE}videos/${e.gif}.mp4" poster="${GIF_BASE}videos/${e.gif}.jpg" autoplay loop muted playsinline preload="metadata"></video></button>`;
-  const img=(pose,extra)=>`<img src="${GIF_BASE}${e.gif}-${pose}.webp" alt="" loading="lazy" class="${extra}" onerror="this.remove()">`;
-  return `<button type="button" class="ex-thumb gif ${cls||''}" onclick="showGif('${e.id}')" aria-label="Ver animação de ${esc(e.name)}">▶${img(e.poses===1?'main':'start','pose-a')}${e.poses===2?img('peak','pose-b'):''}</button>`;
+  const [slug,poses]=animDe(e);
+  const img=(pose,extra)=>`<img src="${animSrc(slug,pose)}" alt="" loading="lazy" class="${extra}" onerror="animImgErro(this)">`;
+  return `<button type="button" class="ex-thumb gif ${cls||''}" onclick="showGif('${e.id}')" aria-label="Ver animação de ${esc(e.name)}">▶${img(poses===1?'main':'start',poses===1?'pose-a single':'pose-a')}${poses===2?img('peak','pose-b'):''}</button>`;
 }
 window.showGif=id=>{
   const e=exById(id);if(!e.gif)return;
@@ -208,8 +314,8 @@ window.showGif=id=>{
   const temVideo=VIDEO_EX.has(e.gif);
   m.innerHTML=`<div class="gif-card"><button class="gif-close" onclick="document.querySelector('#gif-modal').remove()" aria-label="Fechar">×</button>
   ${temVideo?`<video class="ex-video" src="${GIF_BASE}videos/${e.gif}.mp4" autoplay loop muted playsinline controls poster="${GIF_BASE}videos/${e.gif}.jpg"></video>`
-  :`<div class="ex-thumb gif big">▶<img src="${GIF_BASE}${e.gif}-${e.poses===1?'main':'start'}.webp" alt="${esc(e.name)}" class="pose-a" onerror="this.remove()">${e.poses===2?`<img src="${GIF_BASE}${e.gif}-peak.webp" alt="" class="pose-b" onerror="this.remove()">`:''}</div>`}
-  <h3>${esc(e.name)}</h3><small>${esc(e.group)} · ${esc(e.equip)}</small>
+  :(()=>{const [slug,poses]=animDe(e);return `<div class="ex-thumb gif big">▶<img src="${animSrc(slug,poses===1?'main':'start')}" alt="${esc(e.name)}" class="pose-a${poses===1?' single':''}" onerror="animImgErro(this)">${poses===2?`<img src="${animSrc(slug,'peak')}" alt="" class="pose-b" onerror="animImgErro(this)">`:''}</div>`})()}
+  <h3>${esc(e.name)}</h3><small>${esc(e.mgroup||e.group)} · ${esc(e.equip)}${e.cats&&e.cats.length?' · '+esc(e.cats.join(', ')):''}</small>
   ${temVideo?'<p class="credit">Vídeo DiFit · músculos trabalhados em destaque</p>':'<p class="credit">Exercise data by <a href="https://repdb.co" rel="nofollow" target="_blank">RepDB (repdb.co)</a></p>'}</div>`;
   m.addEventListener('click',ev=>{if(ev.target===m)m.remove()});
   document.body.appendChild(m);
@@ -1200,7 +1306,7 @@ function quickSearchItems(u){
 }
 window.openExerciseSearch=id=>{
   const e=exById(id);
-  libFilter='Todos';libSearch=e.name;
+  libFilter='Todos';libCat='Todas';libSearch=e.name;
   go('exercicios');
 };
 window.openWorkoutSearch=id=>{
@@ -1878,20 +1984,34 @@ window.saveWorkout=()=>{const n=$('#b-name'),a=$('#b-aluno');if(n)builder.name=n
 
 /* ---------- Biblioteca ---------- */
 function vExercicios(u){
-  const groups=['Todos',...new Set(allExercises().map(e=>e.group))];
-  const list=allExercises().filter(e=>(libFilter==='Todos'||e.group===libFilter)&&e.name.toLowerCase().includes(libSearch.toLowerCase()));
+  const busca=libSearch.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  const list=allExercises().filter(e=>(libFilter==='Todos'||e.mgroup===libFilter)
+    &&(libCat==='Todas'||(e.cats||[]).includes(libCat))
+    &&e.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').includes(busca));
+  const filtrando=libFilter!=='Todos'||libCat!=='Todas'||libSearch;
   return `${header(u,'Exercícios',allExercises().length+' exercícios · toque na imagem para ver a animação.')}
   <div class="search"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
   <input placeholder="Buscar exercício…" value="${esc(libSearch)}" oninput="libSearch=this.value;render();const i=document.querySelector('.search input');i.focus();i.setSelectionRange(i.value.length,i.value.length)"></div>
-  <div class="chips">${groups.map(g=>`<button class="chip ${libFilter===g?'on':''}" onclick="libFilter='${g}';render()">${g}</button>`).join('')}</div>
+  <div class="lib-filters">
+    <select aria-label="Grupos musculares" onchange="libFilter=this.value;render()">
+      <option value="Todos" ${libFilter==='Todos'?'selected':''}>Grupos musculares</option>
+      ${GRUPOS_MFIT.map(g=>`<option value="${g}" ${libFilter===g?'selected':''}>${g}</option>`).join('')}
+    </select>
+    <select aria-label="Categorias" onchange="libCat=this.value;render()">
+      <option value="Todas" ${libCat==='Todas'?'selected':''}>Categorias</option>
+      ${CATEGORIAS.map(c=>`<option value="${c}" ${libCat===c?'selected':''}>${c}</option>`).join('')}
+    </select>
+  </div>
+  ${filtrando?`<div class="lib-active"><span>${list.length} exercício${list.length===1?'':'s'} encontrado${list.length===1?'':'s'}${libFilter!=='Todos'?' · '+esc(libFilter):''}${libCat!=='Todas'?' · '+esc(libCat):''}</span><button class="chip" onclick="libFilter='Todos';libCat='Todas';libSearch='';render()">Limpar</button></div>`:''}
   ${list.map(e=>`<div class="item">${exThumb(e,'small')}
-    <div class="grow"><h3>${esc(e.name)}</h3><small>${esc(e.group)} · ${esc(e.equip)}</small></div>
+    <div class="grow"><h3>${esc(e.name)}</h3><small>${esc(e.mgroup)} · ${esc(e.equip)} · ${esc(e.tipo)}${e.cats&&e.cats.length?' · '+esc(e.cats.join(', ')):''}</small></div>
     ${u.role==='personal'?`<button class="btn small ${builder.items.some(i=>i.exId===e.id)?'ghost':'lime'}" onclick="addToBuilder('${e.id}')">${builder.items.some(i=>i.exId===e.id)?'✓ Na ficha · editar':'＋ Ficha'}</button>`:''}
   </div>`).join('')||'<div class="card empty">Nada encontrado.</div>'}
   ${u.role==='personal'?`<div class="card"><h3>Exercício próprio</h3>
     <label>Nome</label><input id="ce-name" placeholder="Ex.: Puxada com corda">
-    <div class="row"><div><label>Grupo</label><select id="ce-group">${groups.slice(1).map(g=>`<option>${g}</option>`).join('')}</select></div>
-    <div><label>Equipamento</label><input id="ce-equip" placeholder="Polia"></div></div>
+    <div class="row"><div><label>Grupo</label><select id="ce-group">${GRUPOS_MFIT.map(g=>`<option>${g}</option>`).join('')}</select></div>
+    <div><label>Categoria</label><select id="ce-cat">${CATEGORIAS.map(c=>`<option>${c}</option>`).join('')}</select></div></div>
+    <label>Equipamento</label><input id="ce-equip" placeholder="Polia">
     <button class="btn ghost mt" onclick="addCustom()">Adicionar à biblioteca</button></div>
   ${builder.items.length?`<button class="btn lime" onclick="go('montar')">Ver ficha (${builder.items.length}) →</button>`:''}`:''}`;
 }
@@ -1905,7 +2025,7 @@ window.addToBuilder=id=>{
   el.innerHTML=`<div class="share-card install-card ex-card">
     <button class="gif-close" aria-label="Fechar">✕</button>
     <div class="ex-head">${exThumb(e)}<div><h3>${esc(e.name)}</h3>
-    <p class="sub">${esc(e.group)} · ${esc(e.equip)}<br>${existente?'Ajuste como este exercício entra na ficha.':'Defina como este exercício entra na ficha.'}</p></div></div>
+    <p class="sub">${esc(e.mgroup||e.group)} · ${esc(e.equip)}${e.cats&&e.cats.length?' · '+esc(e.cats.join(', ')):''}<br>${existente?'Ajuste como este exercício entra na ficha.':'Defina como este exercício entra na ficha.'}</p></div></div>
     <div class="ex-grid">
       <label>Séries<input id="ex-sets" type="number" min="1" max="20" inputmode="numeric" value="${item.sets}"></label>
       <label>Repetições<input id="ex-reps" placeholder="Ex.: 12 ou 10-12" value="${esc(item.reps)}"></label>
@@ -1945,7 +2065,7 @@ window.addToBuilder=id=>{
 };
 window.addCustom=()=>{
   const name=$('#ce-name').value.trim();if(!name){toast('Dê um nome ao exercício');return}
-  DB.customExercises.push({id:uid(),name,group:$('#ce-group').value,equip:$('#ce-equip').value.trim()||'Livre'});
+  DB.customExercises.push({id:uid(),name,group:$('#ce-group').value,mgroup:$('#ce-group').value,cats:[$('#ce-cat').value],equip:$('#ce-equip').value.trim()||'Livre'});
   save();render();toast('Exercício adicionado ✓');
 };
 
